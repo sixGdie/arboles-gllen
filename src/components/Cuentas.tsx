@@ -5,7 +5,7 @@ import { repo } from '../data';
 import { Icono, useUi } from './Ui';
 
 /** Pantalla de ingreso / registro / recuperar contraseña */
-export function Login() {
+export function Login({ onCerrar }: { onCerrar?: () => void }) {
   const { toast } = useUi();
   const [modo, setModo] = useState<'entrar' | 'registro' | 'recuperar'>('entrar');
   const [email, setEmail] = useState('');
@@ -21,7 +21,7 @@ export function Login() {
       if (modo === 'entrar') await repo.login(email.trim(), pass);
       else if (modo === 'registro') {
         await repo.registrar(email.trim(), pass, nombre.trim());
-        setMensaje('Te mandamos un email para confirmar la cuenta. Después, un administrador tiene que aprobarte.');
+        setMensaje('Cuenta creada. Si te llega un email de confirmación, confirmalo. Un administrador tiene que aprobarte para que puedas editar; mientras tanto podés ver el mapa.');
       } else {
         await repo.recuperar(email.trim());
         setMensaje('Si el email existe, te llega un link para elegir una contraseña nueva.');
@@ -30,8 +30,7 @@ export function Login() {
     finally { setOcupado(false); }
   }
 
-  return (
-    <div className="centro">
+  const form = (
       <form className="login card" onSubmit={enviar}>
         <div className="logo" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="26" r="18" fill="#2e9d4f" /><rect x="29" y="38" width="6" height="18" rx="2" fill="#6b4f33" /></svg></div>
         <h1>Arbolado Guaymallén</h1>
@@ -55,7 +54,13 @@ export function Login() {
           {modo === 'entrar' && <button type="button" className="link" onClick={() => setModo('recuperar')}>Olvidé mi contraseña</button>}
         </div>
       </form>
-    </div>
+  );
+  if (!onCerrar) return <div className="centro">{form}</div>;
+  return (
+    <section className="panel" aria-label="Ingresar">
+      <div className="phead"><button className="iconbtn" onClick={onCerrar}>{Icono.atras}<span>Mapa</span></button><h2>Ingresar</h2></div>
+      <div className="centro">{form}</div>
+    </section>
   );
 }
 

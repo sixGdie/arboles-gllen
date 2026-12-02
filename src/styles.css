@@ -124,3 +124,7 @@ textarea.f { height: 90px; padding: 10px; resize: vertical; }
   .top .count { display: none; }
   .grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.banner { position: fixed; z-index: 950; top: var(--top); left: 0; right: 0; background: #fff4d6; color: #5c4400;
+  font-size: 13px; padding: 8px 12px; border-bottom: 1px solid #f0d78a; }
+.panel .centro { min-height: calc(100% - var(--top)); }

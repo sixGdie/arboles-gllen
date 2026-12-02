@@ -40,7 +40,8 @@ El resto de los usuarios se aprueba desde la app, en **Menú → Usuarios**.
 
 | Rol | Puede |
 |---|---|
-| Pendiente | Nada: espera aprobación |
+| Sin cuenta (público) | Ver el mapa, las fichas y las fotos de los árboles activos |
+| Pendiente | Lo mismo que el público, mientras espera aprobación |
 | Lector | Ver mapa, fichas, fotos e historial |
 | Editor | Además: alta, modificación, subir fotos, importar |
 | Administrador | Además: dar de baja / reactivar, borrar fotos, gestionar usuarios |

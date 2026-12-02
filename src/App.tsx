@@ -6,7 +6,7 @@ import { dist, enZona, fmtDist } from './lib/geo';
 import { ir, useGeo, useRuta } from './hooks';
 import { Mapa } from './components/Mapa';
 import { Ficha } from './components/Ficha';
-import { Login, MiCuenta, Pendiente, Usuarios } from './components/Cuentas';
+import { Login, MiCuenta, Usuarios } from './components/Cuentas';
 import { Icono, useUi } from './components/Ui';
 
 // El importador (lectores de CSV/Excel/KML y conversión POSGAR) se carga solo cuando se usa
@@ -17,12 +17,11 @@ export default function App() {
   useEffect(() => repo.onAuth(setPerfil), []);
 
   if (perfil === undefined) return <div className="centro muted">Cargando…</div>;
-  if (perfil === null) return <Login />;
-  if (perfil.rol === 'pendiente') return <Pendiente perfil={perfil} />;
+  // Sin sesión también se entra: el mapa y las fichas son públicos (solo lectura)
   return <Principal perfil={perfil} />;
 }
 
-function Principal({ perfil }: { perfil: Perfil }) {
+function Principal({ perfil }: { perfil: Perfil | null }) {
   const { toast, dialogo } = useUi();
   const ruta = useRuta();
   const geo = useGeo();
@@ -37,8 +36,10 @@ function Principal({ perfil }: { perfil: Perfil }) {
   const [elegir, setElegir] = useState<{ pos: [number, number] } | null>(null);
   const resolverElegir = useRef<((p: [number, number] | null) => void) | null>(null);
 
-  const editor = perfil.rol === 'editor' || perfil.rol === 'admin';
-  const admin = perfil.rol === 'admin';
+  const rol = perfil?.rol;
+  const aprobado = rol === 'lector' || rol === 'editor' || rol === 'admin';
+  const editor = rol === 'editor' || rol === 'admin';
+  const admin = rol === 'admin';
 
   const recargar = useCallback(async () => {
     try { setArboles(await repo.listar()); }
@@ -46,9 +47,17 @@ function Principal({ perfil }: { perfil: Perfil }) {
     finally { setCargado(true); }
   }, [toast]);
 
+  // al entrar o salir cambia lo que se puede ver: se recarga
   useEffect(() => {
     recargar();
-    repo.perfiles().then(ps => setNombres(new Map(ps.map(p => [p.id, p.nombre || p.email || '—'])))).catch(() => {});
+    if (aprobado) repo.perfiles().then(ps => setNombres(new Map(ps.map(p => [p.id, p.nombre || p.email || '—'])))).catch(() => {});
+    else setNombres(new Map());
+  }, [recargar, aprobado, perfil?.id]);
+
+  // después de iniciar sesión, volver al mapa
+  useEffect(() => { if (perfil && ruta === '/ingresar') ir('/'); }, [perfil, ruta]);
+
+  useEffect(() => {
     // al volver a la app (otra pestaña, pantalla bloqueada) se traen los cambios de los demás
     const f = () => { if (!document.hidden) recargar(); };
     document.addEventListener('visibilitychange', f);
@@ -60,7 +69,12 @@ function Principal({ perfil }: { perfil: Perfil }) {
   // Ruta actual
   const fichaId = ruta.startsWith('/arbol/') ? ruta.slice(7) : null;
   const fichaAbierta = fichaId !== null || ruta === '/nuevo';
-  const panel = fichaAbierta ? 'ficha' : ruta === '/importar' && editor ? 'importar' : ruta === '/usuarios' && admin ? 'usuarios' : ruta === '/cuenta' ? 'cuenta' : null;
+  const panel = fichaAbierta ? 'ficha'
+    : ruta === '/importar' && editor ? 'importar'
+    : ruta === '/usuarios' && admin ? 'usuarios'
+    : ruta === '/cuenta' && perfil ? 'cuenta'
+    : ruta === '/ingresar' && !perfil ? 'ingresar'
+    : null;
 
   // Árbol más cercano: solo con buena precisión y dentro de Guaymallén
   const gpsUtil = geo.pos && geo.precision !== null && geo.precision <= PRECISION_OK && enZona(geo.pos[0], geo.pos[1]);
@@ -120,13 +134,18 @@ function Principal({ perfil }: { perfil: Perfil }) {
         <button className="iconbtn" aria-label="Menú" aria-expanded={menu} onClick={() => setMenu(m => !m)}>{Icono.menu}</button>
         {menu && (
           <nav className="menu" onClick={() => setMenu(false)}>
+            {!perfil && <a href="#/ingresar">Ingresar o crear cuenta</a>}
             {editor && <a href="#/importar">Importar árboles</a>}
             {admin && repo.modo === 'supabase' && <a href="#/usuarios">Usuarios</a>}
-            <a href="#/cuenta">Mi cuenta</a>
+            {perfil && <a href="#/cuenta">Mi cuenta</a>}
             {repo.modo === 'demo' && <button onClick={e => { e.stopPropagation(); restaurarDemo(); }}>Restaurar datos de ejemplo</button>}
           </nav>
         )}
       </header>
+
+      {perfil?.rol === 'pendiente' && !panel && (
+        <div className="banner">Tu cuenta espera la aprobación de un administrador. Mientras tanto podés ver el mapa y las fichas.</div>
+      )}
 
       <Mapa arboles={arboles} geo={geo} seguir={seguir} onArrastre={() => setSeguir(false)}
         onVer={id => ir('/arbol/' + id)} enfocar={enfocar} irA={irA}
@@ -174,8 +193,9 @@ function Principal({ perfil }: { perfil: Perfil }) {
           onCambio={async destino => { await recargar(); if (destino) ir(destino); }} />
       )}
       {panel === 'importar' && <Suspense fallback={<div className="panel centro muted">Cargando…</div>}><Importador onCerrar={() => ir('/')} onCambio={recargar} /></Suspense>}
-      {panel === 'usuarios' && <Usuarios perfil={perfil} onCerrar={() => ir('/')} />}
-      {panel === 'cuenta' && <MiCuenta perfil={perfil} onCerrar={() => ir('/')} />}
+      {panel === 'usuarios' && perfil && <Usuarios perfil={perfil} onCerrar={() => ir('/')} />}
+      {panel === 'cuenta' && perfil && <MiCuenta perfil={perfil} onCerrar={() => ir('/')} />}
+      {panel === 'ingresar' && <Login onCerrar={() => ir('/')} />}
     </div>
   );
 }

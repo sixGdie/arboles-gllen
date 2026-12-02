@@ -33,7 +33,7 @@ interface Pendiente { blob: Blob; url: string; fecha: string | null }
 
 export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, onCerrar }: {
   id: string | null;               // null = alta nueva
-  perfil: Perfil;
+  perfil: Perfil | null;           // null = sin sesión (solo lectura)
   nombres: Map<string, string>;
   geo: Geo;
   oculta: boolean;                 // se oculta (sin desmontar) mientras se elige en el mapa
@@ -43,8 +43,10 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
 }) {
   const { toast, dialogo } = useUi();
   const nuevo = id === null;
-  const editor = perfil.rol === 'editor' || perfil.rol === 'admin';
-  const admin = perfil.rol === 'admin';
+  const rol = perfil?.rol;
+  const aprobado = rol === 'lector' || rol === 'editor' || rol === 'admin';
+  const editor = rol === 'editor' || rol === 'admin';
+  const admin = rol === 'admin';
 
   const [arbol, setArbol] = useState<Arbol | null>(null);
   const [form, setForm] = useState<Form>(vacio);
@@ -66,7 +68,7 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
       const a = await repo.obtener(id);
       setArbol(a);
       if (a) setForm(aForm(a));
-      repo.historial(id).then(setHist).catch(() => setHist([]));
+      if (aprobado) repo.historial(id).then(setHist).catch(() => setHist([]));
       repo.fotos(id).then(setFotos).catch(() => setFotos([]));
     } catch (e) { toast((e as Error).message); }
     finally { setCargando(false); }
@@ -183,7 +185,7 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
       </div>
       <div className="pbody">
         {cargando && <p className="muted">Cargando…</p>}
-        {!cargando && !nuevo && !arbol && <p>No existe el árbol {id}.</p>}
+        {!cargando && !nuevo && !arbol && <p>No existe el árbol {id}{!aprobado ? ', o fue dado de baja' : ''}.</p>}
         {(nuevo || arbol) && (
           <>
             {arbol && !arbol.activo && (
@@ -195,7 +197,7 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
             {arbol && (
               <p className="muted meta">
                 <span className="badge" style={{ background: ESTADOS[arbol.estado] }}>{arbol.estado}</span>
-                {' '}Última modificación: {nombres.get(arbol.modificado_por || '') || '—'}, {fmtFecha(arbol.modificado_en)}
+                {aprobado && <>{' '}Última modificación: {nombres.get(arbol.modificado_por || '') || '—'}, {fmtFecha(arbol.modificado_en)}</>}
                 {gpsOk && ` · a ${fmtDist(dist(geo.pos!, [arbol.lat, arbol.lng]))} de vos`}
               </p>
             )}
@@ -282,7 +284,11 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
               </div>
             )}
 
-            {!nuevo && (
+            {!nuevo && !perfil && (
+              <p className="muted small">Para editar o ver el historial, <a href="#/ingresar">ingresá con tu cuenta</a>.</p>
+            )}
+
+            {!nuevo && aprobado && (
               <div className="card">
                 <h3>Historial</h3>
                 {hist === null ? <p className="muted">Cargando…</p> : !hist.length ? <p className="muted">Sin cambios registrados.</p> : (

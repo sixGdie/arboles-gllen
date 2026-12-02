@@ -276,6 +276,22 @@ create policy fotos_obj_borrar on storage.objects for delete to authenticated
 revoke all on all functions in schema privado from public, anon, authenticated;
 grant execute on function privado.mi_rol(), privado.puede_editar(), privado.es_admin(), privado.puede_ver() to authenticated;
 
+-- ---------- Lectura pública ----------
+-- Cualquiera (con o sin sesión) ve los árboles activos y sus fotos.
+-- Historial, perfiles y árboles dados de baja siguen siendo solo para usuarios aprobados.
+drop policy if exists arboles_ver_publico on arboles;
+create policy arboles_ver_publico on arboles for select to anon, authenticated using (activo);
+
+drop policy if exists fotos_ver_publico on arboles_fotos;
+create policy fotos_ver_publico on arboles_fotos for select to anon, authenticated
+  using (exists (select 1 from arboles a where a.id = arbol_id and a.activo));
+
+drop policy if exists fotos_obj_ver_publico on storage.objects;
+create policy fotos_obj_ver_publico on storage.objects for select to anon, authenticated
+  using (bucket_id = 'fotos' and exists (
+    select 1 from public.arboles_fotos f join public.arboles a on a.id = f.arbol_id
+    where f.path = storage.objects.name and a.activo));
+
 -- ---------- Primer administrador ----------
 -- Después de crear tu usuario desde la app (o en Authentication > Users),
 -- ejecutá esta línea con tu email para hacerte admin:
