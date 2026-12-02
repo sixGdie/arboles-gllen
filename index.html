@@ -10,6 +10,26 @@
 </head>
 <body>
   <div id="root"></div>
+  <!-- Si la app no arranca, muestra el error en pantalla en vez de una página en blanco -->
+  <script>
+    (function () {
+      var errores = [];
+      function mostrar() {
+        var r = document.getElementById('root');
+        if (!r || r.childElementCount) return;
+        r.innerHTML = '<div style="font:16px system-ui;padding:24px;max-width:560px">' +
+          '<h2 style="margin:0 0 8px">La app no pudo arrancar</h2>' +
+          '<p>Probá recargar. Si sigue igual, mandá una captura de este mensaje.</p>' +
+          '<pre id="err" style="white-space:pre-wrap;background:#f3f3f3;padding:10px;border-radius:8px;font-size:13px"></pre></div>';
+        var pista = /main\.tsx/.test(errores.join()) ? '\n\nSe está mostrando el código sin compilar: en Settings > Pages, Source tiene que ser "GitHub Actions" y la ejecución de Actions tiene que terminar bien.' : '';
+        document.getElementById('err').textContent = (errores.join('\n') + pista) ||
+          'No cargó el código de la app (¿se publicó con GitHub Actions? En Settings > Pages, Source tiene que ser "GitHub Actions").';
+      }
+      window.addEventListener('error', function (e) { errores.push(e.message || ('No se pudo cargar ' + (e.target && (e.target.src || e.target.href)))); setTimeout(mostrar, 300); }, true);
+      window.addEventListener('unhandledrejection', function (e) { errores.push(String(e.reason && e.reason.message || e.reason)); setTimeout(mostrar, 300); });
+      setTimeout(mostrar, 8000);
+    })();
+  </script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

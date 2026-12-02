@@ -1,0 +1,84 @@
+export type Estado = 'Bueno' | 'Regular' | 'Malo' | 'Seco';
+export type Rol = 'pendiente' | 'lector' | 'editor' | 'admin';
+
+export interface Arbol {
+  id: string;
+  especie: string;
+  estado: Estado;
+  distrito: string | null;
+  altura_m: number | null;
+  dap_cm: number | null;
+  fecha_plantacion: string | null;
+  direccion: string | null;
+  observaciones: string | null;
+  lat: number;
+  lng: number;
+  activo: boolean;
+  motivo_baja: string | null;
+  modificado_en: string;
+  modificado_por: string | null;
+}
+
+/** Campos que se cargan o editan desde la app o el importador */
+export type ArbolInput = Pick<Arbol,
+  'especie' | 'estado' | 'distrito' | 'altura_m' | 'dap_cm' | 'fecha_plantacion' |
+  'direccion' | 'observaciones' | 'lat' | 'lng'> & { id?: string };
+
+export interface Cambio { antes: unknown; despues: unknown }
+
+export interface Historial {
+  id: number | string;
+  arbol_id: string;
+  accion: string;
+  cambios: Record<string, Cambio> | null;
+  usuario: string | null;
+  fecha: string;
+}
+
+export interface Foto {
+  id: number | string;
+  arbol_id: string;
+  path: string;
+  url: string;
+  tomada_en: string | null;
+  subida_por: string | null;
+  creado_en: string;
+}
+
+export interface Perfil {
+  id: string;
+  email: string | null;
+  nombre: string | null;
+  rol: Rol;
+}
+
+export interface ResultadoImport { nuevos: number; actualizados: number }
+
+/** Interfaz común: la implementan Supabase (real) y el modo demo (navegador) */
+export interface Repo {
+  modo: 'demo' | 'supabase';
+  // Sesión
+  onAuth(cb: (p: Perfil | null) => void): () => void;
+  login(email: string, password: string): Promise<void>;
+  registrar(email: string, password: string, nombre: string): Promise<void>;
+  recuperar(email: string): Promise<void>;
+  logout(): Promise<void>;
+  cambiarPassword(password: string): Promise<void>;
+  // Árboles
+  listar(): Promise<Arbol[]>;
+  obtener(id: string): Promise<Arbol | null>;
+  crear(a: ArbolInput): Promise<Arbol>;
+  actualizar(id: string, a: ArbolInput): Promise<Arbol>;
+  setActivo(id: string, activo: boolean, motivo?: string): Promise<void>;
+  historial(id: string): Promise<Historial[]>;
+  importar(filas: ArbolInput[]): Promise<ResultadoImport>;
+  // Fotos
+  fotos(arbolId: string): Promise<Foto[]>;
+  subirFoto(arbolId: string, jpeg: Blob, tomadaEn: string | null): Promise<void>;
+  borrarFoto(f: Foto): Promise<void>;
+  // Usuarios
+  perfiles(): Promise<Perfil[]>;
+  setRol(id: string, rol: Rol): Promise<void>;
+  /** Solo demo: vuelve a los datos de ejemplo */
+  reset?(): Promise<void>;
+}

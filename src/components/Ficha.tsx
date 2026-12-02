@@ -1,0 +1,309 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Arbol, ArbolInput, Estado, Foto, Historial, Perfil } from '../types';
+import { DISTRITOS, ESTADOS, ETIQUETAS, PRECISION_OK } from '../config';
+import { repo } from '../data';
+import { dist, enZona, fmtDist, fmtFecha } from '../lib/geo';
+import { comprimir, leerExif } from '../lib/imagen';
+import type { Geo } from '../hooks';
+import { Icono, useUi } from './Ui';
+
+type Form = Record<'especie' | 'estado' | 'distrito' | 'altura_m' | 'dap_cm' | 'fecha_plantacion' | 'direccion' | 'observaciones' | 'lat' | 'lng', string>;
+
+const vacio: Form = { especie: '', estado: 'Bueno', distrito: 'Villa Nueva', altura_m: '', dap_cm: '', fecha_plantacion: '', direccion: '', observaciones: '', lat: '', lng: '' };
+
+const aForm = (a: Arbol): Form => ({
+  especie: a.especie, estado: a.estado, distrito: a.distrito || '', altura_m: a.altura_m?.toString() ?? '',
+  dap_cm: a.dap_cm?.toString() ?? '', fecha_plantacion: a.fecha_plantacion || '', direccion: a.direccion || '',
+  observaciones: a.observaciones || '', lat: String(a.lat), lng: String(a.lng)
+});
+
+const nOrNull = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
+const tOrNull = (s: string) => s.trim() || null;
+
+function aInput(f: Form): ArbolInput {
+  return {
+    especie: f.especie.trim(), estado: f.estado as Estado, distrito: tOrNull(f.distrito),
+    altura_m: nOrNull(f.altura_m), dap_cm: nOrNull(f.dap_cm), fecha_plantacion: tOrNull(f.fecha_plantacion),
+    direccion: tOrNull(f.direccion), observaciones: tOrNull(f.observaciones),
+    lat: Number(f.lat.replace(',', '.')), lng: Number(f.lng.replace(',', '.'))
+  };
+}
+
+interface Pendiente { blob: Blob; url: string; fecha: string | null }
+
+export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, onCerrar }: {
+  id: string | null;               // null = alta nueva
+  perfil: Perfil;
+  nombres: Map<string, string>;
+  geo: Geo;
+  oculta: boolean;                 // se oculta (sin desmontar) mientras se elige en el mapa
+  onElegir: (desde: [number, number] | null) => Promise<[number, number] | null>;
+  onCambio: (irA?: string) => void;
+  onCerrar: () => void;
+}) {
+  const { toast, dialogo } = useUi();
+  const nuevo = id === null;
+  const editor = perfil.rol === 'editor' || perfil.rol === 'admin';
+  const admin = perfil.rol === 'admin';
+
+  const [arbol, setArbol] = useState<Arbol | null>(null);
+  const [form, setForm] = useState<Form>(vacio);
+  const [hist, setHist] = useState<Historial[] | null>(null);
+  const [fotos, setFotos] = useState<Foto[] | null>(null);
+  const [pendientes, setPendientes] = useState<Pendiente[]>([]);
+  const [ocupado, setOcupado] = useState(false);
+  const [cargando, setCargando] = useState(!nuevo);
+  const inputFoto = useRef<HTMLInputElement>(null);
+  const inputFotoPos = useRef<HTMLInputElement>(null);
+
+  const set = (k: keyof Form, v: string) => setForm(f => ({ ...f, [k]: v }));
+  const gpsOk = geo.pos && geo.precision !== null && geo.precision <= PRECISION_OK;
+
+  async function cargar() {
+    if (nuevo) return;
+    setCargando(true);
+    try {
+      const a = await repo.obtener(id);
+      setArbol(a);
+      if (a) setForm(aForm(a));
+      repo.historial(id).then(setHist).catch(() => setHist([]));
+      repo.fotos(id).then(setFotos).catch(() => setFotos([]));
+    } catch (e) { toast((e as Error).message); }
+    finally { setCargando(false); }
+  }
+
+  useEffect(() => {
+    setPendientes([]); setHist(null); setFotos(null); setArbol(null);
+    if (nuevo) {
+      setForm({ ...vacio, ...(gpsOk ? { lat: geo.pos![0].toFixed(7), lng: geo.pos![1].toFixed(7) } : {}) });
+    } else cargar();
+  }, [id]); // eslint-disable-line
+
+  const coords = useMemo(() => {
+    const lat = Number(form.lat.replace(',', '.')), lng = Number(form.lng.replace(',', '.'));
+    return form.lat && form.lng && isFinite(lat) && isFinite(lng) ? [lat, lng] as [number, number] : null;
+  }, [form.lat, form.lng]);
+
+  async function usarMiUbicacion() {
+    if (!geo.pos || geo.precision === null) return toast(geo.error || 'Todavía no hay ubicación');
+    if (geo.precision > PRECISION_OK) {
+      const r = await dialogo({
+        titulo: 'Ubicación poco precisa',
+        texto: `El margen de error es de ±${fmtDist(geo.precision)}. Conviene esperar a que mejore o ubicar el pin en el mapa. ¿Usarla igual?`,
+        ok: 'Usar igual'
+      });
+      if (!r) return;
+    }
+    setForm(f => ({ ...f, lat: geo.pos![0].toFixed(7), lng: geo.pos![1].toFixed(7) }));
+    toast('Coordenadas actualizadas');
+  }
+
+  async function elegirEnMapa() {
+    const p = await onElegir(coords || (gpsOk ? geo.pos : null));
+    if (p) setForm(f => ({ ...f, lat: p[0].toFixed(7), lng: p[1].toFixed(7) }));
+  }
+
+  async function agregarFotos(files: FileList | null, usarPosicion: boolean) {
+    if (!files?.length) return;
+    setOcupado(true);
+    try {
+      for (const file of Array.from(files)) {
+        const exif = await leerExif(file);
+        if (usarPosicion) {
+          if (exif.lat !== null && exif.lng !== null) {
+            setForm(f => ({ ...f, lat: exif.lat!.toFixed(7), lng: exif.lng!.toFixed(7) }));
+            toast(enZona(exif.lat, exif.lng) ? 'Ubicación tomada de la foto' : 'Ubicación tomada de la foto (queda fuera de Guaymallén)');
+          } else toast('La foto no tiene ubicación GPS guardada');
+        }
+        const jpeg = await comprimir(file);
+        if (nuevo) setPendientes(p => [...p, { blob: jpeg, url: URL.createObjectURL(jpeg), fecha: exif.fecha }]);
+        else await repo.subirFoto(id, jpeg, exif.fecha);
+      }
+      if (!nuevo) { setFotos(await repo.fotos(id)); toast('Foto subida'); }
+    } catch (e) { toast((e as Error).message); }
+    finally { setOcupado(false); }
+  }
+
+  async function borrarFoto(f: Foto) {
+    if (!(await dialogo({ titulo: 'Borrar foto', texto: 'No se puede deshacer.', ok: 'Borrar', peligro: true }))) return;
+    try { await repo.borrarFoto(f); setFotos(x => x?.filter(y => y.id !== f.id) ?? null); }
+    catch (e) { toast((e as Error).message); }
+  }
+
+  async function guardar() {
+    const d = aInput(form);
+    if (!d.especie) return toast('Falta la especie');
+    if (!coords || Math.abs(d.lat) > 90 || Math.abs(d.lng) > 180) return toast('Faltan las coordenadas o son inválidas');
+    if (!enZona(d.lat, d.lng) && !(await dialogo({ titulo: 'Fuera de Guaymallén', texto: 'La ubicación queda fuera del departamento. ¿Guardar igual?', ok: 'Guardar' }))) return;
+    setOcupado(true);
+    try {
+      if (nuevo) {
+        const a = await repo.crear(d);
+        for (const p of pendientes) await repo.subirFoto(a.id, p.blob, p.fecha);
+        toast(`Árbol ${a.id} dado de alta`);
+        onCambio('/arbol/' + a.id);
+      } else {
+        await repo.actualizar(id, d);
+        toast('Cambios guardados');
+        onCambio();
+        await cargar();
+      }
+    } catch (e) { toast((e as Error).message); }
+    finally { setOcupado(false); }
+  }
+
+  async function baja() {
+    const motivo = await dialogo({
+      titulo: `Dar de baja ${id}`, texto: 'Deja de verse en el mapa, pero queda guardado con su historial y se puede reactivar.',
+      input: { placeholder: 'Motivo (ej. extraído, caído)' }, ok: 'Dar de baja', peligro: true
+    });
+    if (motivo === null) return;
+    try { await repo.setActivo(id!, false, String(motivo)); toast(`${id} dado de baja`); onCambio(); await cargar(); }
+    catch (e) { toast((e as Error).message); }
+  }
+
+  async function reactivar() {
+    try { await repo.setActivo(id!, true); toast('Reactivado'); onCambio(); await cargar(); }
+    catch (e) { toast((e as Error).message); }
+  }
+
+  const ro = !editor || (arbol !== null && !arbol.activo);
+  const campo = (k: keyof Form, label: string, extra: Record<string, unknown> = {}) => (
+    <div>
+      <label htmlFor={'f_' + k}>{label}</label>
+      <input id={'f_' + k} className="f" value={form[k]} readOnly={ro} onChange={e => set(k, e.target.value)} {...extra} />
+    </div>
+  );
+
+  return (
+    <section className={'panel' + (oculta ? ' oculto' : '')} aria-label="Ficha del árbol">
+      <div className="phead">
+        <button className="iconbtn" onClick={onCerrar} aria-label="Volver al mapa">{Icono.atras}<span>Mapa</span></button>
+        <h2>{nuevo ? 'Nuevo árbol' : id}</h2>
+      </div>
+      <div className="pbody">
+        {cargando && <p className="muted">Cargando…</p>}
+        {!cargando && !nuevo && !arbol && <p>No existe el árbol {id}.</p>}
+        {(nuevo || arbol) && (
+          <>
+            {arbol && !arbol.activo && (
+              <div className="aviso-baja">
+                <b>Dado de baja</b>{arbol.motivo_baja ? `: ${arbol.motivo_baja}` : ''}. No aparece en el mapa.
+                {admin && <button className="btn" onClick={reactivar}>Reactivar</button>}
+              </div>
+            )}
+            {arbol && (
+              <p className="muted meta">
+                <span className="badge" style={{ background: ESTADOS[arbol.estado] }}>{arbol.estado}</span>
+                {' '}Última modificación: {nombres.get(arbol.modificado_por || '') || '—'}, {fmtFecha(arbol.modificado_en)}
+                {gpsOk && ` · a ${fmtDist(dist(geo.pos!, [arbol.lat, arbol.lng]))} de vos`}
+              </p>
+            )}
+
+            <div className="card">
+              <h3>Ubicación</h3>
+              <div className="grid">
+                {campo('lat', 'Latitud', { inputMode: 'decimal' })}
+                {campo('lng', 'Longitud', { inputMode: 'decimal' })}
+              </div>
+              {!ro && (
+                <div className="row" style={{ marginTop: 10 }}>
+                  <button className="btn" onClick={usarMiUbicacion}>
+                    Usar mi ubicación{geo.precision !== null ? ` (±${fmtDist(geo.precision)})` : ''}
+                  </button>
+                  <button className="btn" onClick={elegirEnMapa}>Elegir en el mapa</button>
+                  {nuevo && <button className="btn" onClick={() => inputFotoPos.current?.click()}>Tomar de una foto</button>}
+                </div>
+              )}
+              <input ref={inputFotoPos} type="file" accept="image/*" hidden onChange={e => { agregarFotos(e.target.files, true); e.target.value = ''; }} />
+            </div>
+
+            <div className="card">
+              <h3>Datos</h3>
+              <div className="grid">
+                <div className="full">{campo('especie', 'Especie *', { list: 'especies' })}</div>
+                <div>
+                  <label htmlFor="f_estado">Estado</label>
+                  <select id="f_estado" className="f" value={form.estado} disabled={ro} onChange={e => set('estado', e.target.value)}>
+                    {Object.keys(ESTADOS).map(e => <option key={e}>{e}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="f_distrito">Distrito</label>
+                  <select id="f_distrito" className="f" value={form.distrito} disabled={ro} onChange={e => set('distrito', e.target.value)}>
+                    <option value="">—</option>
+                    {DISTRITOS.map(d => <option key={d}>{d}</option>)}
+                  </select>
+                </div>
+                {campo('altura_m', 'Altura (m)', { inputMode: 'decimal' })}
+                {campo('dap_cm', 'DAP (cm)', { inputMode: 'decimal' })}
+                {campo('fecha_plantacion', 'Fecha de plantación', { type: 'date' })}
+                <div className="full">{campo('direccion', 'Dirección / referencia')}</div>
+                <div className="full">
+                  <label htmlFor="f_obs">Observaciones</label>
+                  <textarea id="f_obs" className="f" value={form.observaciones} readOnly={ro} onChange={e => set('observaciones', e.target.value)} />
+                </div>
+              </div>
+              <datalist id="especies">
+                {['Morera', 'Plátano', 'Fresno americano', 'Olmo', 'Acacia visco', 'Paraíso', 'Aguaribay', 'Jacarandá', 'Tipa', 'Álamo', 'Sin identificar'].map(e => <option key={e} value={e} />)}
+              </datalist>
+            </div>
+
+            <div className="card">
+              <div className="row between">
+                <h3>Fotos</h3>
+                {editor && (arbol?.activo ?? true) && (
+                  <button className="btn" disabled={ocupado} onClick={() => inputFoto.current?.click()}>
+                    <span className="ic">{Icono.camara}</span>{ocupado ? 'Procesando…' : 'Agregar foto'}
+                  </button>
+                )}
+              </div>
+              <input ref={inputFoto} type="file" accept="image/*" multiple hidden onChange={e => { agregarFotos(e.target.files, false); e.target.value = ''; }} />
+              <div className="galeria">
+                {nuevo && pendientes.map((p, i) => <figure key={i}><img src={p.url} alt="" /><figcaption>Se sube al guardar</figcaption></figure>)}
+                {!nuevo && fotos === null && <p className="muted">Cargando…</p>}
+                {!nuevo && fotos?.length === 0 && <p className="muted">Sin fotos.</p>}
+                {fotos?.map(f => (
+                  <figure key={f.id}>
+                    <a href={f.url} target="_blank" rel="noreferrer"><img src={f.url} alt={`Foto de ${id}`} loading="lazy" /></a>
+                    <figcaption>
+                      {fmtFecha(f.tomada_en || f.creado_en)}{f.subida_por && nombres.get(f.subida_por) ? ` · ${nombres.get(f.subida_por)}` : ''}
+                      {admin && <button className="link-danger" onClick={() => borrarFoto(f)}>Borrar</button>}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+            </div>
+
+            {editor && (arbol?.activo ?? true) && (
+              <div className="row acciones">
+                <button className="btn pri grow" disabled={ocupado} onClick={guardar}>{nuevo ? 'Dar de alta' : 'Guardar cambios'}</button>
+                {admin && !nuevo && <button className="btn danger" onClick={baja}>Dar de baja</button>}
+              </div>
+            )}
+
+            {!nuevo && (
+              <div className="card">
+                <h3>Historial</h3>
+                {hist === null ? <p className="muted">Cargando…</p> : !hist.length ? <p className="muted">Sin cambios registrados.</p> : (
+                  <ul className="hist">
+                    {hist.map(h => (
+                      <li key={h.id}>
+                        <b>{h.accion}</b> por {nombres.get(h.usuario || '') || '—'} <span className="muted small">{fmtFecha(h.fecha)}</span>
+                        {h.cambios && Object.entries(h.cambios).filter(([k]) => ETIQUETAS[k]).map(([k, c]) => (
+                          <div key={k} className="small">{ETIQUETAS[k]}: {fmtValor(c.antes)} → {fmtValor(c.despues)}</div>
+                        ))}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const fmtValor = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : v === true ? 'sí' : v === false ? 'no' : String(v));

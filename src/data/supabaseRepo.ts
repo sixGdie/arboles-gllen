@@ -1,0 +1,141 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { Arbol, ArbolInput, Foto, Historial, Perfil, Repo, ResultadoImport, Rol } from '../types';
+
+/** Traduce los errores más comunes de Supabase a algo entendible */
+export function traducir(e: unknown): Error {
+  const m = (e as { message?: string })?.message || String(e);
+  const tabla: [RegExp, string][] = [
+    [/row-level security|permission denied/i, 'No tenés permiso para esta acción'],
+    [/Invalid login credentials/i, 'Email o contraseña incorrectos'],
+    [/Email not confirmed/i, 'Tenés que confirmar tu email: revisá tu correo'],
+    [/User already registered/i, 'Ya existe una cuenta con ese email'],
+    [/Password should be at least/i, 'La contraseña debe tener al menos 6 caracteres'],
+    [/rate limit/i, 'Demasiados intentos, esperá unos minutos'],
+    [/Failed to fetch|NetworkError/i, 'Sin conexión con el servidor'],
+    [/duplicate key/i, 'Ya existe un registro con ese ID']
+  ];
+  for (const [re, txt] of tabla) if (re.test(m)) return new Error(txt);
+  return new Error(m);
+}
+
+const ok = <T>(r: { data: T; error: unknown }): T => {
+  if (r.error) throw traducir(r.error);
+  return r.data;
+};
+
+export function crearSupabaseRepo(url: string, key: string): Repo {
+  const sb: SupabaseClient = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
+
+  async function perfilDe(uid: string): Promise<Perfil | null> {
+    const r = await sb.from('perfiles').select('id,email,nombre,rol').eq('id', uid).maybeSingle();
+    return (r.data as Perfil) || null;
+  }
+
+  const limpiar = (a: ArbolInput) => {
+    const { id: _id, ...resto } = a;
+    return resto;
+  };
+
+  return {
+    modo: 'supabase',
+
+    onAuth(cb) {
+      const emitir = (uid: string | undefined) => {
+        if (!uid) return cb(null);
+        // fuera del callback de Supabase, para no bloquear su lock interno
+        setTimeout(async () => cb(await perfilDe(uid)), 0);
+      };
+      sb.auth.getSession().then(({ data }) => emitir(data.session?.user.id));
+      const { data } = sb.auth.onAuthStateChange((ev, s) => {
+        if (ev === 'INITIAL_SESSION') return;
+        // link de "olvidé mi contraseña": llevar a Mi cuenta para elegir una nueva
+        if (ev === 'PASSWORD_RECOVERY') setTimeout(() => { location.hash = '#/cuenta'; }, 0);
+        emitir(s?.user.id);
+      });
+      return () => data.subscription.unsubscribe();
+    },
+    async login(email, password) {
+      const r = await sb.auth.signInWithPassword({ email, password });
+      if (r.error) throw traducir(r.error);
+    },
+    async registrar(email, password, nombre) {
+      const r = await sb.auth.signUp({
+        email, password,
+        options: { data: { nombre }, emailRedirectTo: location.href.split('#')[0] }
+      });
+      if (r.error) throw traducir(r.error);
+    },
+    async recuperar(email) {
+      const r = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] });
+      if (r.error) throw traducir(r.error);
+    },
+    async logout() { await sb.auth.signOut(); },
+    async cambiarPassword(password) {
+      const r = await sb.auth.updateUser({ password });
+      if (r.error) throw traducir(r.error);
+    },
+
+    async listar() {
+      // Supabase devuelve como máximo 1000 filas por consulta: se pagina
+      const todos: Arbol[] = [];
+      for (let desde = 0; ; desde += 1000) {
+        const lote = ok(await sb.from('arboles').select('*').order('id').range(desde, desde + 999)) as Arbol[];
+        todos.push(...lote);
+        if (lote.length < 1000) break;
+      }
+      return todos;
+    },
+    async obtener(id) {
+      return ok(await sb.from('arboles').select('*').eq('id', id).maybeSingle()) as Arbol | null;
+    },
+    async crear(a) {
+      return ok(await sb.from('arboles').insert(limpiar(a)).select().single()) as Arbol;
+    },
+    async actualizar(id, a) {
+      return ok(await sb.from('arboles').update(limpiar(a)).eq('id', id).select().single()) as Arbol;
+    },
+    async setActivo(id, activo, motivo) {
+      ok(await sb.from('arboles').update({ activo, motivo_baja: activo ? null : motivo || null }).eq('id', id).select('id').single());
+    },
+    async historial(id) {
+      return ok(await sb.from('arboles_historial').select('*').eq('arbol_id', id).order('fecha', { ascending: false })) as Historial[];
+    },
+    async importar(filas) {
+      const total: ResultadoImport = { nuevos: 0, actualizados: 0 };
+      for (let i = 0; i < filas.length; i += 300) {
+        const r = ok(await sb.rpc('importar_arboles', { filas: filas.slice(i, i + 300) })) as ResultadoImport;
+        total.nuevos += r.nuevos;
+        total.actualizados += r.actualizados;
+      }
+      return total;
+    },
+
+    async fotos(arbolId) {
+      const filas = ok(await sb.from('arboles_fotos').select('*').eq('arbol_id', arbolId).order('creado_en', { ascending: false })) as Omit<Foto, 'url'>[];
+      if (!filas.length) return [];
+      const firmadas = ok(await sb.storage.from('fotos').createSignedUrls(filas.map(f => f.path), 3600));
+      return filas.map((f, i) => ({ ...f, url: firmadas?.[i]?.signedUrl || '' }));
+    },
+    async subirFoto(arbolId, jpeg, tomadaEn) {
+      const path = `${arbolId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+      const up = await sb.storage.from('fotos').upload(path, jpeg, { contentType: 'image/jpeg' });
+      if (up.error) throw traducir(up.error);
+      const r = await sb.from('arboles_fotos').insert({ arbol_id: arbolId, path, tomada_en: tomadaEn });
+      if (r.error) {
+        await sb.storage.from('fotos').remove([path]);
+        throw traducir(r.error);
+      }
+    },
+    async borrarFoto(f) {
+      ok(await sb.from('arboles_fotos').delete().eq('id', f.id).select('id').single());
+      await sb.storage.from('fotos').remove([f.path]);
+    },
+
+    async perfiles() {
+      return ok(await sb.from('perfiles').select('id,email,nombre,rol').order('email')) as Perfil[];
+    },
+    async setRol(id: string, rol: Rol) {
+      ok(await sb.from('perfiles').update({ rol }).eq('id', id).select('id').single());
+    }
+  };
+}
