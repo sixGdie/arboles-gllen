@@ -20,11 +20,32 @@ export const ESTADOS: Record<Estado, string> = {
   Seco: '#7a6a5a'
 };
 
+/** Distritos de Guaymallén en orden alfabético ("Otro" siempre al final) */
 export const DISTRITOS = [
-  'Villa Nueva', 'San José', 'Dorrego', 'Belgrano', 'Pedro Molina', 'Bermejo',
-  'Buena Nueva', 'Capilla del Rosario', 'Colonia Molina', 'Colonia Segovia', 'El Sauce', 'Jesús Nazareno',
-  'Kilómetro 8', 'Kilómetro 11', 'La Primavera', 'Las Cañas', 'Los Corralitos',
-  'Nueva Ciudad', 'Puente de Hierro', 'Rodeo de la Cruz', 'San Francisco del Monte', 'Otro'
+  ...[
+    'Villa Nueva',
+    'San José',
+    'Dorrego',
+    'Belgrano',
+    'Pedro Molina',
+    'Bermejo',
+    'Buena Nueva',
+    'Capilla del Rosario',
+    'Colonia Molina',
+    'Colonia Segovia',
+    'El Sauce',
+    'Jesús Nazareno',
+    'Kilómetro 8',
+    'Kilómetro 11',
+    'La Primavera',
+    'Las Cañas',
+    'Los Corralitos',
+    'Nueva Ciudad',
+    'Puente de Hierro',
+    'Rodeo de la Cruz',
+    'San Francisco del Monte'
+  ].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })),
+  'Otro'
 ];
 
 export const ROLES: Record<Rol, string> = {
