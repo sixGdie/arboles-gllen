@@ -1,17 +1,18 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
-import { Circle, CircleMarker, LayersControl, MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
+import { Circle, CircleMarker, LayersControl, MapContainer, Marker, Pane, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import type { Arbol } from '../types';
 import { CENTRO, ESTADOS, PRECISION_OK, ZOOM_INICIAL } from '../config';
 import { dist, enZona, fmtDist } from '../lib/geo';
 import type { Geo } from '../hooks';
+import { letraEstado } from './Placa';
 
-const pin = (color: string) => L.divIcon({
+const pin = (color: string, letra: string) => L.divIcon({
   className: 'tree-pin',
-  html: `<span style="background:${color}"></span>`,
+  html: `<span style="background:${color}">${letra}</span>`,
   iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -12]
 });
 
@@ -47,18 +48,21 @@ function CapaArboles({ arboles, geo, onVer, enfocar }: {
     g.clearLayers();
     marcadores.current.clear();
     const lista = arboles.filter(a => a.activo).map(a => {
-      const m = L.marker([a.lat, a.lng], { icon: pin(ESTADOS[a.estado] || '#888'), title: a.id });
+      const m = L.marker([a.lat, a.lng], { icon: pin(ESTADOS[a.estado] || '#888', letraEstado(a.estado)), title: `${a.id}, ${a.especie}, ${a.estado}` });
       m.bindPopup(() => {
         const d = document.createElement('div');
         d.className = 'pop';
-        const id = document.createElement('div'); id.className = 'pop-id'; id.textContent = a.id;
-        const sub = document.createElement('div'); sub.className = 'muted';
+        const id = document.createElement('span'); id.className = 'placa chica';
+        const clavo = document.createElement('span'); clavo.className = 'clavo';
+        id.append(clavo, a.id);
+        const esp = document.createElement('div'); esp.className = 'pop-esp'; esp.textContent = a.especie;
+        const sub = document.createElement('div'); sub.className = 'muted small';
         const { pos, precision } = geoRef.current;
-        const lejos = pos && precision !== null && precision <= PRECISION_OK ? ` · a ${fmtDist(dist(pos, [a.lat, a.lng]))}` : '';
-        sub.textContent = `${a.especie} · ${a.estado}${lejos}`;
+        const lejos = pos && precision !== null && precision <= PRECISION_OK ? `, a ${fmtDist(dist(pos, [a.lat, a.lng]))} de vos` : '';
+        sub.textContent = `Estado ${a.estado.toLowerCase()}${lejos}`;
         const b = document.createElement('button'); b.className = 'btn pri full'; b.textContent = 'Ver ficha';
         b.onclick = () => onVerRef.current(a.id);
-        d.append(id, sub, b);
+        d.append(id, esp, sub, b);
         return d;
       });
       marcadores.current.set(a.id, m);
@@ -93,13 +97,14 @@ function CapaYo({ geo, seguir }: { geo: Geo; seguir: boolean }) {
   }, [pos, precision, seguir, map]);
   if (!pos || precision === null) return null;
   const buena = precision <= PRECISION_OK;
+  // Capa propia por encima de los árboles: el punto azul nunca queda tapado
   return (
-    <>
+    <Pane name="yo" style={{ zIndex: 650, pointerEvents: 'none' }}>
       <Circle center={pos} radius={precision} interactive={false}
-        pathOptions={{ color: buena ? '#1a73e8' : '#d9822b', weight: 1, fillOpacity: 0.08 }} />
+        pathOptions={{ color: buena ? '#1B6FB8' : '#B86E00', weight: 1, fillOpacity: 0.1 }} />
       <CircleMarker center={pos} radius={8} interactive={false}
-        pathOptions={{ color: '#fff', weight: 3, fillColor: buena ? '#1a73e8' : '#d9822b', fillOpacity: 1 }} />
-    </>
+        pathOptions={{ color: '#fff', weight: 3, fillColor: buena ? '#1B6FB8' : '#B86E00', fillOpacity: 1 }} />
+    </Pane>
   );
 }
 

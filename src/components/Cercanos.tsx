@@ -3,6 +3,7 @@ import type { Arbol } from '../types';
 import { ESTADOS } from '../config';
 import { cardinal, dist, fmtDist, radioCandidatos, rumbo, type LatLng } from '../lib/geo';
 import { repo } from '../data';
+import { Estado, Placa } from './Placa';
 
 const MAX = 6;
 
@@ -42,8 +43,8 @@ export function Cercanos({ pos, precision, activos, onVer }: {
         <>
           <Miniatura url={fotos[primero.a.id]} estado={primero.a.estado} />
           <div className="grow">
-            Más cercano: <b>{primero.a.id}</b>
-            <div className="muted small">{primero.a.especie} · a {fmtDist(primero.d)} <Flecha grados={primero.r} /> · GPS ±{fmtDist(precision)}</div>
+            <div className="fila-tit"><b>{primero.a.especie}</b> <Placa id={primero.a.id} /></div>
+            <div className="small muted">Más cercano, a {fmtDist(primero.d)} <Flecha grados={primero.r} /> {cardinal(primero.r)}. GPS ±{fmtDist(precision)}</div>
           </div>
           <button className="btn pri" onClick={() => onVer(primero.a.id)}>Ver ficha</button>
         </>
@@ -52,7 +53,7 @@ export function Cercanos({ pos, precision, activos, onVer }: {
           <button className="cab" onClick={() => setAbierto(a => !a)} aria-expanded={abierto}>
             <span className="grow">
               <b>{lista.length} árboles</b> a menos de {fmtDist(radio)}
-              <span className="muted small block">El GPS no alcanza para saber cuál es: elegilo mirando especie y foto (±{fmtDist(precision)})</span>
+              <span className="muted small block">{abierto ? 'Elegí el que tenés enfrente por la especie y la foto.' : 'El GPS no alcanza para saber cuál es. Tocá para elegir.'}</span>
             </span>
             <span className={'chevron' + (abierto ? ' up' : '')} aria-hidden="true">▾</span>
           </button>
@@ -63,13 +64,13 @@ export function Cercanos({ pos, precision, activos, onVer }: {
                   <button onClick={() => onVer(a.id)}>
                     <Miniatura url={fotos[a.id]} estado={a.estado} />
                     <span className="grow">
-                      <b>{a.especie}</b> <span className="muted">· {a.id}</span>
-                      <span className="small block">
-                        <span className="dot" style={{ background: ESTADOS[a.estado] }} />{a.estado}
-                        {a.altura_m ? ` · ${a.altura_m} m de alto` : ''}{a.dap_cm ? ` · DAP ${a.dap_cm} cm` : ''}
+                      <span className="fila-tit"><b>{a.especie}</b> <Placa id={a.id} /></span>
+                      <span className="small block fila-sub">
+                        <Estado estado={a.estado} />
+                        {a.altura_m ? <span className="muted">{a.altura_m} m de alto</span> : null}
                       </span>
                     </span>
-                    <span className="dist">{fmtDist(d)}<span className="small block"><Flecha grados={r} /> {cardinal(r)}</span></span>
+                    <span className="dist">{fmtDist(d)}<span className="small block muted"><Flecha grados={r} /> {cardinal(r)}</span></span>
                   </button>
                 </li>
               ))}
@@ -91,7 +92,7 @@ function Miniatura({ url, estado }: { url?: string; estado: Arbol['estado'] }) {
 function Flecha({ grados }: { grados: number }) {
   return (
     <svg className="flecha" viewBox="0 0 12 12" style={{ transform: `rotate(${grados}deg)` }} aria-label={`hacia el ${cardinal(grados)}`}>
-      <path d="M6 1 L10 10 L6 8 L2 10 Z" fill="currentColor" />
+      <path d="M6 0.5 L11 6 H7.6 V11.5 H4.4 V6 H1 Z" fill="currentColor" />
     </svg>
   );
 }

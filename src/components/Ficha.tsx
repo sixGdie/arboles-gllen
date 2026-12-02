@@ -7,6 +7,7 @@ import { comprimir, leerExif } from '../lib/imagen';
 import { promediar } from '../lib/gps';
 import type { Geo } from '../hooks';
 import { Icono, useUi } from './Ui';
+import { Estado as EstadoChip, Placa } from './Placa';
 
 type Form = Record<'especie' | 'estado' | 'distrito' | 'altura_m' | 'dap_cm' | 'fecha_plantacion' | 'direccion' | 'observaciones' | 'lat' | 'lng', string>;
 
@@ -194,140 +195,180 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
     </div>
   );
 
+  const fecha = (iso: string | null) => (iso ? new Date(iso + 'T12:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' }) : null);
+  const distanciaAVos = gpsOk && arbol ? fmtDist(dist(geo.pos!, [arbol.lat, arbol.lng])) : null;
+  const comoLlegar = arbol ? `https://www.google.com/maps/dir/?api=1&destination=${arbol.lat},${arbol.lng}&travelmode=walking` : '';
+
+  const seccionFotos = (
+    <section className="seccion">
+      <div className="seccion-cab">
+        <h3>Fotos</h3>
+        {editor && (arbol?.activo ?? true) && (
+          <button className="btn" disabled={ocupado} onClick={() => inputFoto.current?.click()}>
+            <span className="ic">{Icono.camara}</span>{ocupado ? 'Procesando…' : 'Agregar foto'}
+          </button>
+        )}
+      </div>
+      <input ref={inputFoto} type="file" accept="image/*" multiple hidden onChange={e => { agregarFotos(e.target.files, false); e.target.value = ''; }} />
+      <div className="galeria">
+        {nuevo && pendientes.map((p, i) => <figure key={i}><img src={p.url} alt="" /><figcaption>Se sube al guardar</figcaption></figure>)}
+        {!nuevo && fotos === null && <p className="muted">Cargando fotos…</p>}
+        {!nuevo && fotos?.length === 0 && (
+          <p className="muted vacio">{editor ? 'Todavía no tiene fotos. Una foto ayuda a reconocerlo cuando hay varios árboles juntos.' : 'Todavía no tiene fotos.'}</p>
+        )}
+        {fotos?.map(f => (
+          <figure key={f.id}>
+            <a href={f.url} target="_blank" rel="noreferrer"><img src={f.url} alt={`Foto de ${id}`} loading="lazy" /></a>
+            <figcaption>
+              <span>{fmtFecha(f.tomada_en || f.creado_en)}{f.subida_por && nombres.get(f.subida_por) ? `, ${nombres.get(f.subida_por)}` : ''}</span>
+              {admin && <button className="link-danger" onClick={() => borrarFoto(f)}>Borrar</button>}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  );
+
   return (
     <section className={'panel' + (oculta ? ' oculto' : '')} aria-label="Ficha del árbol">
       <div className="phead">
         <button className="iconbtn" onClick={onCerrar} aria-label="Volver al mapa">{Icono.atras}<span>Mapa</span></button>
-        <h2>{nuevo ? 'Nuevo árbol' : id}</h2>
+        <h2>{nuevo ? 'Nuevo árbol' : 'Ficha del árbol'}</h2>
       </div>
       <div className="pbody">
         {cargando && <p className="muted">Cargando…</p>}
         {!cargando && !nuevo && !arbol && <p>No existe el árbol {id}{!aprobado ? ', o fue dado de baja' : ''}.</p>}
         {(nuevo || arbol) && (
           <>
+            {arbol && (
+              <header className="ficha-hero">
+                <Placa id={arbol.id} tam="grande" />
+                <div className="hero-texto">
+                  <h1 className="especie">{arbol.especie}</h1>
+                  <div className="hero-linea">
+                    <EstadoChip estado={arbol.estado} />
+                    {distanciaAVos && <span className="a-vos">a {distanciaAVos} de vos</span>}
+                  </div>
+                </div>
+              </header>
+            )}
+
             {arbol && !arbol.activo && (
               <div className="aviso-baja">
-                <b>Dado de baja</b>{arbol.motivo_baja ? `: ${arbol.motivo_baja}` : ''}. No aparece en el mapa.
+                <span><b>Dado de baja</b>{arbol.motivo_baja ? `: ${arbol.motivo_baja}` : ''}. No aparece en el mapa.</span>
                 {admin && <button className="btn" onClick={reactivar}>Reactivar</button>}
               </div>
             )}
-            {arbol && (
-              <p className="muted meta">
-                <span className="badge" style={{ background: ESTADOS[arbol.estado] }}>{arbol.estado}</span>
-                {aprobado && <>{' '}Última modificación: {nombres.get(arbol.modificado_por || '') || '—'}, {fmtFecha(arbol.modificado_en)}</>}
-                {gpsOk && ` · a ${fmtDist(dist(geo.pos!, [arbol.lat, arbol.lng]))} de vos`}
-              </p>
-            )}
 
-            <div className="card">
-              <h3>Ubicación</h3>
-              <div className="grid">
-                {campo('lat', 'Latitud', { inputMode: 'decimal' })}
-                {campo('lng', 'Longitud', { inputMode: 'decimal' })}
-              </div>
-              {!ro && (
-                <div className="row" style={{ marginTop: 10 }}>
-                  <button className="btn" onClick={usarMiUbicacion} disabled={!!promedio}>
-                    Usar mi ubicación{geo.precision !== null ? ` (±${fmtDist(geo.precision)})` : ''}
-                  </button>
-                  <button className="btn" onClick={elegirEnMapa}>Elegir en el mapa</button>
-                  {nuevo && <button className="btn" onClick={() => inputFotoPos.current?.click()}>Tomar de una foto</button>}
-                </div>
-              )}
-              {promedio && (
-                <div className="promedio" role="status">
-                  <span className="grow">Quedate quieto junto al árbol… {promedio.n}/10 lecturas{promedio.n ? ` · ±${fmtDist(promedio.precision)}` : ''}</span>
-                  <button className="btn" onClick={() => detenerPromedio.current?.()} disabled={!promedio.n}>Listo</button>
-                  <div className="barrita"><span style={{ width: `${promedio.n * 10}%` }} /></div>
-                </div>
-              )}
-              <input ref={inputFotoPos} type="file" accept="image/*" hidden onChange={e => { agregarFotos(e.target.files, true); e.target.value = ''; }} />
-            </div>
+            {/* Quien solo consulta ve una ficha técnica; quien edita, el formulario */}
+            {arbol && ro ? (
+              <>
+                <dl className="datos">
+                  <div><dt>Altura</dt><dd>{arbol.altura_m != null ? `${arbol.altura_m} m` : '—'}</dd></div>
+                  <div><dt>Diámetro del tronco</dt><dd>{arbol.dap_cm != null ? `${arbol.dap_cm} cm` : '—'}</dd></div>
+                  <div><dt>Distrito</dt><dd>{arbol.distrito || '—'}</dd></div>
+                  <div><dt>Plantado</dt><dd>{fecha(arbol.fecha_plantacion) || '—'}</dd></div>
+                  <div className="ancha"><dt>Dirección</dt><dd>{arbol.direccion || '—'}</dd></div>
+                  {arbol.observaciones && <div className="ancha"><dt>Observaciones</dt><dd>{arbol.observaciones}</dd></div>}
+                </dl>
+                {seccionFotos}
+                <section className="seccion">
+                  <h3>Ubicación</h3>
+                  <p className="coords">{arbol.lat.toFixed(6)}, {arbol.lng.toFixed(6)}</p>
+                  <a className="btn" href={comoLlegar} target="_blank" rel="noreferrer">Cómo llegar caminando</a>
+                </section>
+              </>
+            ) : (
+              <>
+                {arbol && seccionFotos}
+                <section className="seccion">
+                  <h3>Datos</h3>
+                  <div className="grid">
+                    <div className="full">{campo('especie', 'Especie *', { list: 'especies' })}</div>
+                    <div>
+                      <label htmlFor="f_estado">Estado</label>
+                      <select id="f_estado" className="f" value={form.estado} disabled={ro} onChange={e => set('estado', e.target.value)}>
+                        {Object.keys(ESTADOS).map(e => <option key={e}>{e}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="f_distrito">Distrito</label>
+                      <select id="f_distrito" className="f" value={form.distrito} disabled={ro} onChange={e => set('distrito', e.target.value)}>
+                        <option value="">—</option>
+                        {DISTRITOS.map(d => <option key={d}>{d}</option>)}
+                      </select>
+                    </div>
+                    {campo('altura_m', 'Altura (m)', { inputMode: 'decimal' })}
+                    {campo('dap_cm', 'Diámetro del tronco (cm)', { inputMode: 'decimal' })}
+                    <div className="full">{campo('fecha_plantacion', 'Fecha de plantación', { type: 'date' })}</div>
+                    <div className="full">{campo('direccion', 'Dirección o referencia')}</div>
+                    <div className="full">
+                      <label htmlFor="f_obs">Observaciones</label>
+                      <textarea id="f_obs" className="f" value={form.observaciones} readOnly={ro} onChange={e => set('observaciones', e.target.value)} />
+                    </div>
+                  </div>
+                  <datalist id="especies">
+                    {['Morera', 'Plátano', 'Fresno americano', 'Olmo', 'Acacia visco', 'Paraíso', 'Aguaribay', 'Jacarandá', 'Tipa', 'Álamo', 'Sin identificar'].map(e => <option key={e} value={e} />)}
+                  </datalist>
+                </section>
 
-            <div className="card">
-              <h3>Datos</h3>
-              <div className="grid">
-                <div className="full">{campo('especie', 'Especie *', { list: 'especies' })}</div>
-                <div>
-                  <label htmlFor="f_estado">Estado</label>
-                  <select id="f_estado" className="f" value={form.estado} disabled={ro} onChange={e => set('estado', e.target.value)}>
-                    {Object.keys(ESTADOS).map(e => <option key={e}>{e}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="f_distrito">Distrito</label>
-                  <select id="f_distrito" className="f" value={form.distrito} disabled={ro} onChange={e => set('distrito', e.target.value)}>
-                    <option value="">—</option>
-                    {DISTRITOS.map(d => <option key={d}>{d}</option>)}
-                  </select>
-                </div>
-                {campo('altura_m', 'Altura (m)', { inputMode: 'decimal' })}
-                {campo('dap_cm', 'DAP (cm)', { inputMode: 'decimal' })}
-                {campo('fecha_plantacion', 'Fecha de plantación', { type: 'date' })}
-                <div className="full">{campo('direccion', 'Dirección / referencia')}</div>
-                <div className="full">
-                  <label htmlFor="f_obs">Observaciones</label>
-                  <textarea id="f_obs" className="f" value={form.observaciones} readOnly={ro} onChange={e => set('observaciones', e.target.value)} />
-                </div>
-              </div>
-              <datalist id="especies">
-                {['Morera', 'Plátano', 'Fresno americano', 'Olmo', 'Acacia visco', 'Paraíso', 'Aguaribay', 'Jacarandá', 'Tipa', 'Álamo', 'Sin identificar'].map(e => <option key={e} value={e} />)}
-              </datalist>
-            </div>
+                <section className="seccion">
+                  <h3>Ubicación</h3>
+                  <div className="grid">
+                    {campo('lat', 'Latitud', { inputMode: 'decimal' })}
+                    {campo('lng', 'Longitud', { inputMode: 'decimal' })}
+                  </div>
+                  {!ro && (
+                    <div className="row ubic">
+                      <button className="btn" onClick={usarMiUbicacion} disabled={!!promedio}>
+                        Usar mi ubicación{geo.precision !== null ? ` (±${fmtDist(geo.precision)})` : ''}
+                      </button>
+                      <button className="btn" onClick={elegirEnMapa}>Elegir en el mapa</button>
+                      {nuevo && <button className="btn" onClick={() => inputFotoPos.current?.click()}>Tomar de una foto</button>}
+                    </div>
+                  )}
+                  {promedio && (
+                    <div className="promedio" role="status">
+                      <span className="grow">Quedate quieto junto al árbol. {promedio.n} de 10 lecturas{promedio.n ? `, ±${fmtDist(promedio.precision)}` : ''}</span>
+                      <button className="btn" onClick={() => detenerPromedio.current?.()} disabled={!promedio.n}>Listo</button>
+                      <div className="barrita"><span style={{ width: `${promedio.n * 10}%` }} /></div>
+                    </div>
+                  )}
+                  <input ref={inputFotoPos} type="file" accept="image/*" hidden onChange={e => { agregarFotos(e.target.files, true); e.target.value = ''; }} />
+                </section>
 
-            <div className="card">
-              <div className="row between">
-                <h3>Fotos</h3>
+                {nuevo && seccionFotos}
+
                 {editor && (arbol?.activo ?? true) && (
-                  <button className="btn" disabled={ocupado} onClick={() => inputFoto.current?.click()}>
-                    <span className="ic">{Icono.camara}</span>{ocupado ? 'Procesando…' : 'Agregar foto'}
-                  </button>
+                  <div className="acciones">
+                    <button className="btn pri grande" disabled={ocupado} onClick={guardar}>{nuevo ? 'Dar de alta' : 'Guardar cambios'}</button>
+                    {admin && !nuevo && <button className="btn danger" onClick={baja}>Dar de baja</button>}
+                  </div>
                 )}
-              </div>
-              <input ref={inputFoto} type="file" accept="image/*" multiple hidden onChange={e => { agregarFotos(e.target.files, false); e.target.value = ''; }} />
-              <div className="galeria">
-                {nuevo && pendientes.map((p, i) => <figure key={i}><img src={p.url} alt="" /><figcaption>Se sube al guardar</figcaption></figure>)}
-                {!nuevo && fotos === null && <p className="muted">Cargando…</p>}
-                {!nuevo && fotos?.length === 0 && <p className="muted">Sin fotos.</p>}
-                {fotos?.map(f => (
-                  <figure key={f.id}>
-                    <a href={f.url} target="_blank" rel="noreferrer"><img src={f.url} alt={`Foto de ${id}`} loading="lazy" /></a>
-                    <figcaption>
-                      {fmtFecha(f.tomada_en || f.creado_en)}{f.subida_por && nombres.get(f.subida_por) ? ` · ${nombres.get(f.subida_por)}` : ''}
-                      {admin && <button className="link-danger" onClick={() => borrarFoto(f)}>Borrar</button>}
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
-            </div>
-
-            {editor && (arbol?.activo ?? true) && (
-              <div className="row acciones">
-                <button className="btn pri grow" disabled={ocupado} onClick={guardar}>{nuevo ? 'Dar de alta' : 'Guardar cambios'}</button>
-                {admin && !nuevo && <button className="btn danger" onClick={baja}>Dar de baja</button>}
-              </div>
+              </>
             )}
 
             {!nuevo && !perfil && (
-              <p className="muted small">Para editar o ver el historial, <a href="#/ingresar">ingresá con tu cuenta</a>.</p>
+              <p className="muted small pie">Para cargar cambios o ver el historial, <a href="#/ingresar">ingresá con tu cuenta</a>.</p>
             )}
 
-            {!nuevo && aprobado && (
-              <div className="card">
+            {!nuevo && aprobado && arbol && (
+              <section className="seccion">
                 <h3>Historial</h3>
+                <p className="muted small">Última modificación: {nombres.get(arbol.modificado_por || '') || 'sin dato'}, {fmtFecha(arbol.modificado_en)}</p>
                 {hist === null ? <p className="muted">Cargando…</p> : !hist.length ? <p className="muted">Sin cambios registrados.</p> : (
-                  <ul className="hist">
+                  <ol className="hist">
                     {hist.map(h => (
                       <li key={h.id}>
-                        <b>{h.accion}</b> por {nombres.get(h.usuario || '') || '—'} <span className="muted small">{fmtFecha(h.fecha)}</span>
+                        <div><b className="accion">{h.accion}</b> <span className="muted">{nombres.get(h.usuario || '') || 'sin usuario'}, {fmtFecha(h.fecha)}</span></div>
                         {h.cambios && Object.entries(h.cambios).filter(([k]) => ETIQUETAS[k]).map(([k, c]) => (
-                          <div key={k} className="small">{ETIQUETAS[k]}: {fmtValor(c.antes)} → {fmtValor(c.despues)}</div>
+                          <div key={k} className="cambio"><span className="muted">{ETIQUETAS[k]}</span> <s>{fmtValor(c.antes)}</s> {fmtValor(c.despues)}</div>
                         ))}
                       </li>
                     ))}
-                  </ul>
+                  </ol>
                 )}
-              </div>
+              </section>
             )}
           </>
         )}

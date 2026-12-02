@@ -121,10 +121,10 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
   return (
     <div className="app">
       <header className="top">
-        <h1>Arbolado</h1>
-        <span className="count">{cargado ? activos.length : '…'}{repo.modo === 'demo' ? ' · demo' : ''}</span>
+        <h1 className="marca"><span className="marca-hoja" aria-hidden="true" />Arbolado</h1>
+        <span className="count" title="Árboles en el mapa">{cargado ? activos.length : '…'}{repo.modo === 'demo' ? ' (demo)' : ''}</span>
         <form className="buscar" onSubmit={buscar}>
-          <input type="search" inputMode="search" placeholder="Buscar ID (ej. 12)" value={busqueda} onChange={e => setBusqueda(e.target.value)} aria-label="Buscar árbol por ID" />
+          <input type="search" inputMode="search" placeholder="Buscar árbol por número" value={busqueda} onChange={e => setBusqueda(e.target.value)} aria-label="Buscar árbol por ID" />
         </form>
         <button className="iconbtn" aria-label="Menú" aria-expanded={menu} onClick={() => setMenu(m => !m)}>{Icono.menu}</button>
         {menu && (

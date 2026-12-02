@@ -32,8 +32,11 @@ export function Login({ onCerrar }: { onCerrar?: () => void }) {
 
   const form = (
       <form className="login card" onSubmit={enviar}>
-        <div className="logo" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="26" r="18" fill="#2e9d4f" /><rect x="29" y="38" width="6" height="18" rx="2" fill="#6b4f33" /></svg></div>
-        <h1>Arbolado Guaymallén</h1>
+        <div className="login-cab">
+          <span className="marca-hoja grande" aria-hidden="true" />
+          <h1>Arbolado de Guaymallén</h1>
+          <p className="muted">Relevamiento del arbolado público</p>
+        </div>
         {mensaje ? <p className="aviso-ok">{mensaje}</p> : (
           <>
             {modo === 'registro' && (
