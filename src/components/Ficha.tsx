@@ -4,6 +4,7 @@ import { DISTRITOS, ESTADOS, ETIQUETAS, PRECISION_OK } from '../config';
 import { repo } from '../data';
 import { dist, enZona, fmtDist, fmtFecha } from '../lib/geo';
 import { comprimir, leerExif } from '../lib/imagen';
+import { promediar } from '../lib/gps';
 import type { Geo } from '../hooks';
 import { Icono, useUi } from './Ui';
 
@@ -86,18 +87,34 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
     return form.lat && form.lng && isFinite(lat) && isFinite(lng) ? [lat, lng] as [number, number] : null;
   }, [form.lat, form.lng]);
 
+  // "Usar mi ubicación": promedia ~10 lecturas del GPS (unos 10 s) para ubicar mejor el árbol
+  const [promedio, setPromedio] = useState<{ n: number; precision: number } | null>(null);
+  const detenerPromedio = useRef<(() => void) | null>(null);
+  useEffect(() => () => detenerPromedio.current?.(), []);
+
   async function usarMiUbicacion() {
-    if (!geo.pos || geo.precision === null) return toast(geo.error || 'Todavía no hay ubicación');
-    if (geo.precision > PRECISION_OK) {
-      const r = await dialogo({
-        titulo: 'Ubicación poco precisa',
-        texto: `El margen de error es de ±${fmtDist(geo.precision)}. Conviene esperar a que mejore o ubicar el pin en el mapa. ¿Usarla igual?`,
-        ok: 'Usar igual'
-      });
-      if (!r) return;
-    }
-    setForm(f => ({ ...f, lat: geo.pos![0].toFixed(7), lng: geo.pos![1].toFixed(7) }));
-    toast('Coordenadas actualizadas');
+    if (geo.error && !geo.pos) return toast(geo.error);
+    setPromedio({ n: 0, precision: geo.precision ?? 0 });
+    const { resultado, detener } = promediar({
+      maxLecturas: 10, maxSegundos: 15,
+      onProgreso: p => setPromedio({ n: p.n, precision: p.precision })
+    });
+    detenerPromedio.current = detener;
+    try {
+      const r = await resultado;
+      if (!r) return toast('No se pudo obtener la ubicación');
+      if (r.precision > PRECISION_OK) {
+        const ok = await dialogo({
+          titulo: 'Ubicación poco precisa',
+          texto: `Después de ${r.n} lecturas el margen de error es de ±${fmtDist(r.precision)}. Conviene moverte a un lugar más despejado o ubicar el pin en el mapa. ¿Usarla igual?`,
+          ok: 'Usar igual'
+        });
+        if (!ok) return;
+      }
+      setForm(f => ({ ...f, lat: r.lat.toFixed(7), lng: r.lng.toFixed(7) }));
+      toast(`Ubicación promediada de ${r.n} lecturas (±${fmtDist(r.precision)})`);
+    } catch (e) { toast((e as Error).message); }
+    finally { setPromedio(null); detenerPromedio.current = null; }
   }
 
   async function elegirEnMapa() {
@@ -210,11 +227,18 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
               </div>
               {!ro && (
                 <div className="row" style={{ marginTop: 10 }}>
-                  <button className="btn" onClick={usarMiUbicacion}>
+                  <button className="btn" onClick={usarMiUbicacion} disabled={!!promedio}>
                     Usar mi ubicación{geo.precision !== null ? ` (±${fmtDist(geo.precision)})` : ''}
                   </button>
                   <button className="btn" onClick={elegirEnMapa}>Elegir en el mapa</button>
                   {nuevo && <button className="btn" onClick={() => inputFotoPos.current?.click()}>Tomar de una foto</button>}
+                </div>
+              )}
+              {promedio && (
+                <div className="promedio" role="status">
+                  <span className="grow">Quedate quieto junto al árbol… {promedio.n}/10 lecturas{promedio.n ? ` · ±${fmtDist(promedio.precision)}` : ''}</span>
+                  <button className="btn" onClick={() => detenerPromedio.current?.()} disabled={!promedio.n}>Listo</button>
+                  <div className="barrita"><span style={{ width: `${promedio.n * 10}%` }} /></div>
                 </div>
               )}
               <input ref={inputFotoPos} type="file" accept="image/*" hidden onChange={e => { agregarFotos(e.target.files, true); e.target.value = ''; }} />

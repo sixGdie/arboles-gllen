@@ -126,6 +126,18 @@ export function crearSupabaseRepo(url: string, key: string): Repo {
         throw traducir(r.error);
       }
     },
+    async fotosPrincipales(ids) {
+      if (!ids.length) return {};
+      const filas = ok(await sb.from('arboles_fotos').select('arbol_id,path,creado_en').in('arbol_id', ids).order('creado_en', { ascending: false })) as { arbol_id: string; path: string }[];
+      const primera = new Map<string, string>();
+      for (const f of filas) if (!primera.has(f.arbol_id)) primera.set(f.arbol_id, f.path);
+      if (!primera.size) return {};
+      const paths = [...primera.values()];
+      const firmadas = ok(await sb.storage.from('fotos').createSignedUrls(paths, 3600));
+      const out: Record<string, string> = {};
+      [...primera.keys()].forEach((id, i) => { const u = firmadas?.[i]?.signedUrl; if (u) out[id] = u; });
+      return out;
+    },
     async borrarFoto(f) {
       ok(await sb.from('arboles_fotos').delete().eq('id', f.id).select('id').single());
       await sb.storage.from('fotos').remove([f.path]);

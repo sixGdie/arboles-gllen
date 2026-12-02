@@ -2,12 +2,13 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { Arbol, Perfil } from './types';
 import { repo } from './data';
 import { PRECISION_OK } from './config';
-import { dist, enZona, fmtDist } from './lib/geo';
+import { enZona, fmtDist } from './lib/geo';
 import { ir, useGeo, useRuta } from './hooks';
 import { Mapa } from './components/Mapa';
 import { Ficha } from './components/Ficha';
 import { Login, MiCuenta, Usuarios } from './components/Cuentas';
 import { Icono, useUi } from './components/Ui';
+import { Cercanos } from './components/Cercanos';
 
 // El importador (lectores de CSV/Excel/KML y conversión POSGAR) se carga solo cuando se usa
 const Importador = lazy(() => import('./components/Importador').then(m => ({ default: m.Importador })));
@@ -76,14 +77,8 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
     : ruta === '/ingresar' && !perfil ? 'ingresar'
     : null;
 
-  // Árbol más cercano: solo con buena precisión y dentro de Guaymallén
-  const gpsUtil = geo.pos && geo.precision !== null && geo.precision <= PRECISION_OK && enZona(geo.pos[0], geo.pos[1]);
-  const cercano = useMemo(() => {
-    if (!gpsUtil) return null;
-    let best: Arbol | null = null, bd = Infinity;
-    for (const a of activos) { const d = dist(geo.pos!, [a.lat, a.lng]); if (d < bd) { bd = d; best = a; } }
-    return best ? { a: best, d: bd } : null;
-  }, [gpsUtil, geo.pos, activos]);
+  // Árboles cercanos: solo con buena precisión y dentro de Guaymallén
+  const gpsUtil = !!(geo.pos && geo.precision !== null && geo.precision <= PRECISION_OK && enZona(geo.pos[0], geo.pos[1]));
 
   const onElegir = useCallback((desde: [number, number] | null) => new Promise<[number, number] | null>(res => {
     resolverElegir.current = res;
@@ -155,24 +150,19 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
         <>
           <button className={'fab locate' + (seguir ? ' on' : '')} onClick={centrarEnMi} aria-label="Centrar en mi ubicación" aria-pressed={seguir}>{Icono.mira}</button>
           {editor && <button className="fab nuevo" onClick={() => ir('/nuevo')}>{Icono.mas}Nuevo árbol</button>}
+          {gpsUtil && activos.length ? (
+            <Cercanos pos={geo.pos!} precision={geo.precision!} activos={activos} onVer={id => ir('/arbol/' + id)} />
+          ) : (
           <div className="barra">
-            {cercano ? (
-              <>
-                <div className="grow">
-                  Más cercano: <b>{cercano.a.id}</b>
-                  <div className="muted small">{cercano.a.especie} · a {fmtDist(cercano.d)} · GPS ±{fmtDist(geo.precision!)}</div>
-                </div>
-                <button className="btn pri" onClick={() => ir('/arbol/' + cercano.a.id)}>Ver ficha</button>
-              </>
-            ) : (
               <div className="grow small">
                 {geo.error ? <>Sin ubicación: {geo.error}</>
                   : !geo.pos ? <>Buscando tu ubicación…</>
                   : !enZona(geo.pos[0], geo.pos[1]) ? <>Tu ubicación aparece fuera de Guaymallén (±{fmtDist(geo.precision!)}). Desde una PC es normal: la ubicación se estima por la red.</>
+                  : !activos.length ? <>Todavía no hay árboles cargados.</>
                   : <>Precisión baja: ±{fmtDist(geo.precision!)}. Esperá unos segundos al aire libre con el GPS activado.</>}
               </div>
-            )}
           </div>
+          )}
         </>
       )}
 

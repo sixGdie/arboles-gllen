@@ -76,6 +76,8 @@ export interface Repo {
   fotos(arbolId: string): Promise<Foto[]>;
   subirFoto(arbolId: string, jpeg: Blob, tomadaEn: string | null): Promise<void>;
   borrarFoto(f: Foto): Promise<void>;
+  /** Última foto de cada árbol pedido: { 'A-0001': url } (los que no tienen foto no aparecen) */
+  fotosPrincipales(ids: string[]): Promise<Record<string, string>>;
   // Usuarios
   perfiles(): Promise<Perfil[]>;
   setRol(id: string, rol: Rol): Promise<void>;

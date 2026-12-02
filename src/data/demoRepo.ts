@@ -141,6 +141,16 @@ export function crearDemoRepo(): Repo {
       meta.push({ id: path, arbol_id: arbolId, path, tomada_en: tomadaEn, subida_por: YO.id, creado_en: new Date().toISOString() });
       guardar(K.fotos, meta);
     },
+    async fotosPrincipales(ids) {
+      const out: Record<string, string> = {};
+      const meta = leer<Omit<Foto, 'url'>[]>(K.fotos, []).sort((a, b) => b.creado_en.localeCompare(a.creado_en));
+      for (const id of ids) {
+        const f = meta.find(m => m.arbol_id === id);
+        const blob = f && await idbGet<Blob>('foto:' + f.path);
+        if (blob) out[id] = URL.createObjectURL(blob);
+      }
+      return out;
+    },
     async borrarFoto(f) {
       await idbDel('foto:' + f.path);
       guardar(K.fotos, leer<Omit<Foto, 'url'>[]>(K.fotos, []).filter(x => x.path !== f.path));

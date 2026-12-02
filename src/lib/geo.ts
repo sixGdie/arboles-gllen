@@ -21,3 +21,20 @@ export const fmtFecha = (iso: string | null | undefined) => {
   try { return new Date(iso).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }); }
   catch { return iso; }
 };
+
+/** Rumbo en grados (0 = norte, 90 = este) desde a hacia b */
+export function rumbo(a: LatLng, b: LatLng): number {
+  const r = (x: number) => (x * Math.PI) / 180;
+  const y = Math.sin(r(b[1] - a[1])) * Math.cos(r(b[0]));
+  const x = Math.cos(r(a[0])) * Math.sin(r(b[0])) - Math.sin(r(a[0])) * Math.cos(r(b[0])) * Math.cos(r(b[1] - a[1]));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+export const cardinal = (grados: number) =>
+  ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'][Math.round(grados / 45) % 8];
+
+/**
+ * Radio de búsqueda de candidatos: el árbol real puede estar a "precisión del GPS"
+ * de donde creés estar, más el error con que se cargó su coordenada (~5 m).
+ */
+export const radioCandidatos = (precision: number) => Math.min(Math.max(precision + 5, 8), 30);
