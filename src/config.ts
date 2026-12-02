@@ -22,7 +22,7 @@ export const ESTADOS: Record<Estado, string> = {
 
 export const DISTRITOS = [
   'Villa Nueva', 'San José', 'Dorrego', 'Belgrano', 'Pedro Molina', 'Bermejo',
-  'Buena Nueva', 'Capilla del Rosario', 'Colonia Segovia', 'El Sauce', 'Jesús Nazareno',
+  'Buena Nueva', 'Capilla del Rosario', 'Colonia Molina', 'Colonia Segovia', 'El Sauce', 'Jesús Nazareno',
   'Kilómetro 8', 'Kilómetro 11', 'La Primavera', 'Las Cañas', 'Los Corralitos',
   'Nueva Ciudad', 'Puente de Hierro', 'Rodeo de la Cruz', 'San Francisco del Monte', 'Otro'
 ];
