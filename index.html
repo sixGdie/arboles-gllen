@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f5c35">
+<title>Mapa de árboles</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+<style>
+:root{--verde:#1f5c35;--verde2:#2e7d4a;--bg:#f6f7f4;--ink:#1b1f1c;--muted:#5f6b63;--line:#dfe4dd;--card:#fff;--rojo:#c2361b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg);overflow:hidden}
+button,input,select,textarea{font:inherit}
+header{position:fixed;top:0;left:0;right:0;z-index:1000;display:flex;gap:8px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:var(--verde);color:#fff}
+header h1{font-size:17px;margin:0;white-space:nowrap}
+header .count{font-size:13px;opacity:.8;white-space:nowrap}
+header input{flex:1;height:38px;border:0;border-radius:10px;padding:0 12px;font-size:16px}
+#map{position:fixed;inset:0;top:calc(54px + env(safe-area-inset-top))}
+.fab{position:fixed;z-index:900;right:12px;border:0;border-radius:14px;background:#fff;color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.25);height:48px;min-width:48px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 14px;font-weight:600;cursor:pointer}
+.fab svg{width:22px;height:22px}
+#btnLocate{bottom:calc(150px + env(safe-area-inset-bottom))}
+#btnLocate.on{color:#1a73e8}
+#btnNew{bottom:calc(90px + env(safe-area-inset-bottom));background:var(--verde2);color:#fff}
+#near{position:fixed;z-index:900;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));background:#fff;border-radius:14px;box-shadow:0 2px 12px rgba(0,0,0,.25);padding:10px 12px;display:none;align-items:center;gap:10px}
+#near .txt{flex:1;font-size:14px}
+#near b{font-size:16px}
+.btn{height:44px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:0 14px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn.pri{background:var(--verde2);border-color:var(--verde2);color:#fff}
+.btn.danger{color:var(--rojo);border-color:#efc2b8}
+.btn:disabled{opacity:.5}
+.tree-pin span{display:block;width:22px;height:22px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.tree-pin.baja span{opacity:.45}
+.me-dot{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px rgba(26,115,232,.35)}
+.pop .id{font-size:20px;font-weight:700}
+.pop .sub{color:var(--muted);margin:2px 0 8px}
+.pop .btn{height:38px;width:100%}
+/* Ficha */
+#ficha{position:fixed;inset:0;z-index:1100;background:var(--bg);overflow-y:auto;transform:translateX(100%);transition:transform .2s}
+#ficha.open{transform:none}
+@media (prefers-reduced-motion:reduce){#ficha{transition:none}}
+.fhead{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:var(--verde);color:#fff}
+.fhead h2{margin:0;font-size:18px;flex:1}
+.fhead button{background:transparent;border:0;color:#fff;height:44px;min-width:44px;cursor:pointer;display:flex;align-items:center;gap:4px;font-weight:600}
+.fbody{max-width:640px;margin:0 auto;padding:14px 14px calc(30px + env(safe-area-inset-bottom))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+.card h3{margin:0 0 10px;font-size:15px;color:var(--muted);font-weight:600}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.full{grid-column:1/-1}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+input.f,select.f,textarea.f{width:100%;height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;font-size:16px;background:#fff;color:var(--ink)}
+textarea.f{height:90px;padding:10px;resize:vertical}
+.f:focus,.btn:focus-visible,.fab:focus-visible{outline:3px solid #8cc7a0;outline-offset:1px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:600;color:#fff}
+.hist{list-style:none;margin:0;padding:0}
+.hist li{border-top:1px solid var(--line);padding:8px 0;font-size:14px}
+.hist li:first-child{border-top:0}
+.hist .when{color:var(--muted);font-size:12px}
+.meta{font-size:13px;color:var(--muted)}
+.baja-box{background:#fbeae6;border:1px solid #efc2b8;color:#7d2412;border-radius:12px;padding:10px 12px;margin-bottom:14px}
+/* pick bar */
+#pick{position:fixed;z-index:1000;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));background:#fff;border-radius:14px;box-shadow:0 2px 12px rgba(0,0,0,.3);padding:12px;display:none}
+#pick p{margin:0 0 10px;font-size:14px}
+/* modal + toast */
+#modal{position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px}
+#modal .box{background:#fff;border-radius:16px;padding:18px;max-width:420px;width:100%}
+#modal h4{margin:0 0 8px;font-size:18px}
+#modal p{margin:0 0 12px;color:var(--muted)}
+#toast{position:fixed;z-index:2100;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translateX(-50%);background:#1b1f1c;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;display:none;max-width:90vw}
+.mode{font-size:12px;opacity:.85}
+</style>
+</head>
+<body>
+<header>
+  <h1>Árboles</h1>
+  <span class="count" id="count">…</span>
+  <input id="search" type="search" placeholder="Buscar ID (ej. A-0012)" autocomplete="off">
+</header>
+<div id="map"></div>
+
+<button class="fab" id="btnLocate" aria-label="Mi ubicación" title="Mi ubicación">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+</button>
+<button class="fab" id="btnNew">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>Nuevo árbol
+</button>
+
+<div id="near"><div class="txt" id="nearTxt"></div><button class="btn pri" id="nearBtn">Ver ficha</button></div>
+
+<div id="pick">
+  <p id="pickTxt">Arrastrá el pin hasta la posición del árbol.</p>
+  <div class="row"><button class="btn" id="pickCancel">Cancelar</button><button class="btn" id="pickMe">Usar mi ubicación</button><button class="btn pri" id="pickOk">Confirmar</button></div>
+</div>
+
+<section id="ficha" aria-hidden="true">
+  <div class="fhead">
+    <button id="fBack" aria-label="Volver al mapa"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>Mapa</button>
+    <h2 id="fTitle">Árbol</h2>
+  </div>
+  <div class="fbody" id="fBody"></div>
+</section>
+
+<div id="modal"><div class="box" id="modalBox"></div></div>
+<div id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+{
+/* ============ CONFIGURACIÓN ============
+   Vacío = modo demo (datos guardados solo en este navegador).
+   Completá con los datos de tu proyecto Supabase para que sea compartido. */
+const CONFIG = {
+  SUPABASE_URL: '',
+  SUPABASE_ANON_KEY: '',
+  CENTRO_INICIAL: [-32.9000, -68.7780],   // Villa Nueva, Guaymallén (Mendoza)
+  ZOOM_INICIAL: 15
+};
+
+const ESTADOS = { 'Bueno':'#2e9d4f', 'Regular':'#d9a100', 'Malo':'#e05a1a', 'Seco':'#7a6a5a' };
+const CAMPOS = [
+  { k:'especie', l:'Especie', t:'text', full:true },
+  { k:'estado', l:'Estado', t:'select', opts:Object.keys(ESTADOS) },
+  { k:'distrito', l:'Distrito', t:'select', opts:['Villa Nueva','San José','Dorrego','Belgrano','Pedro Molina','Bermejo','Rodeo de la Cruz','Las Cañas','Nueva Ciudad','Jesús Nazareno','Otro'] },
+  { k:'altura_m', l:'Altura (m)', t:'number', step:'0.1' },
+  { k:'dap_cm', l:'Diámetro tronco DAP (cm)', t:'number', step:'1' },
+  { k:'fecha_plantacion', l:'Fecha de plantación', t:'date' },
+  { k:'direccion', l:'Dirección / referencia', t:'text', full:true },
+  { k:'observaciones', l:'Observaciones', t:'textarea', full:true }
+];
+const LABEL = Object.fromEntries(CAMPOS.map(c => [c.k, c.l]).concat([['lat','Latitud'],['lng','Longitud']]));
+
+/* ============ Utilidades ============ */
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtFecha = iso => { try { return new Date(iso).toLocaleString('es-AR', {dateStyle:'short', timeStyle:'short'}); } catch(e) { return iso; } };
+function dist(a, b) {
+  const R = 6371000, r = x => x * Math.PI / 180;
+  const dLat = r(b[0]-a[0]), dLng = r(b[1]-a[1]);
+  const h = Math.sin(dLat/2)**2 + Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLng/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const fmtDist = m => m < 1000 ? Math.round(m) + ' m' : (m/1000).toFixed(1) + ' km';
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 2600); }
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} }
+};
+
+/* Modal genérico: devuelve una promesa con el valor del botón o del input */
+function modal({ titulo, texto, input, placeholder, ok = 'Aceptar', danger = false }) {
+  return new Promise(res => {
+    const box = $('#modalBox');
+    box.innerHTML = `<h4>${esc(titulo)}</h4>${texto ? `<p>${esc(texto)}</p>` : ''}
+      ${input ? `<input class="f" id="mIn" placeholder="${esc(placeholder || '')}" style="margin-bottom:12px">` : ''}
+      <div class="row" style="justify-content:flex-end"><button class="btn" id="mNo">Cancelar</button><button class="btn ${danger ? 'danger' : 'pri'}" id="mOk">${esc(ok)}</button></div>`;
+    $('#modal').style.display = 'flex';
+    const close = v => { $('#modal').style.display = 'none'; res(v); };
+    $('#mNo').onclick = () => close(null);
+    $('#mOk').onclick = () => close(input ? $('#mIn').value.trim() : true);
+    if (input) { const i = $('#mIn'); i.focus(); i.onkeydown = e => { if (e.key === 'Enter') $('#mOk').click(); }; }
+  });
+}
+
+/* Usuario (para el historial). En la versión con login se reemplaza por el usuario autenticado. */
+async function usuario() {
+  let u = LS.get('arboles_usuario', '');
+  if (!u) {
+    u = await modal({ titulo: '¿Quién sos?', texto: 'Tu nombre queda registrado en el historial de cambios.', input: true, placeholder: 'Nombre', ok: 'Guardar' });
+    if (!u) return null;
+    LS.set('arboles_usuario', u);
+  }
+  return u;
+}
+
+/* ============ Datos de ejemplo ============ */
+function seed() {
+  let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const especies = ['Morera', 'Plátano', 'Fresno americano', 'Olmo', 'Acacia visco', 'Paraíso', 'Aguaribay', 'Jacarandá', 'Tipa', 'Álamo'];
+  const calles = ['Bandera de los Andes', 'Libertad', 'Elpidio González', 'Carril Godoy Cruz', 'Sarmiento'];
+  const est = ['Bueno','Bueno','Bueno','Regular','Regular','Malo','Seco'];
+  const [cLat, cLng] = CONFIG.CENTRO_INICIAL, out = [];
+  for (let i = 1; i <= 40; i++) {
+    out.push({
+      id: 'A-' + String(i).padStart(4, '0'),
+      especie: especies[Math.floor(rnd() * especies.length)],
+      estado: est[Math.floor(rnd() * est.length)],
+      distrito: 'Villa Nueva',
+      altura_m: Math.round((4 + rnd() * 18) * 10) / 10,
+      dap_cm: Math.round(15 + rnd() * 80),
+      fecha_plantacion: (1960 + Math.floor(rnd() * 60)) + '-0' + (1 + Math.floor(rnd() * 9)) + '-15',
+      direccion: calles[Math.floor(rnd() * calles.length)] + ' ' + (100 + Math.floor(rnd() * 900)),
+      observaciones: '',
+      lat: +(cLat + (rnd() - .5) * 0.012).toFixed(6),
+      lng: +(cLng + (rnd() - .5) * 0.014).toFixed(6),
+      activo: true,
+      modificado_en: new Date().toISOString(), modificado_por: 'carga inicial'
+    });
+  }
+  return out;
+}
+
+/* ============ Capa de datos ============
+   Misma interfaz para modo demo (localStorage) y Supabase. */
+function diff(antes, despues) {
+  const c = {};
+  for (const k of Object.keys(LABEL)) {
+    const a = antes?.[k] ?? '', d = despues[k] ?? '';
+    if (String(a) !== String(d)) c[k] = { antes: a, despues: d };
+  }
+  return c;
+}
+
+const LocalStore = {
+  modo: 'Demo local',
+  _a() { let a = LS.get('arboles_v2', null); if (!a) { a = seed(); LS.set('arboles_v2', a); } return a; },
+  _h() { return LS.get('arboles_hist_v2', []); },
+  async list() { return this._a(); },
+  async get(id) { return this._a().find(x => x.id === id) || null; },
+  async history(id) { return this._h().filter(h => h.arbol_id === id).sort((a, b) => b.fecha.localeCompare(a.fecha)); },
+  _log(arbol_id, accion, cambios, u) { const h = this._h(); h.push({ arbol_id, accion, cambios, usuario: u, fecha: new Date().toISOString() }); LS.set('arboles_hist_v2', h); },
+  async create(data, u) {
+    const a = this._a();
+    const n = a.reduce((m, x) => Math.max(m, parseInt(x.id.slice(2)) || 0), 0) + 1;
+    const t = { ...data, id: 'A-' + String(n).padStart(4, '0'), activo: true, modificado_en: new Date().toISOString(), modificado_por: u };
+    a.push(t); LS.set('arboles_v2', a); this._log(t.id, 'alta', diff({}, t), u); return t;
+  },
+  async update(id, data, u) {
+    const a = this._a(), i = a.findIndex(x => x.id === id); if (i < 0) throw new Error('No existe');
+    const c = diff(a[i], data); if (!Object.keys(c).length) return a[i];
+    a[i] = { ...a[i], ...data, modificado_en: new Date().toISOString(), modificado_por: u };
+    LS.set('arboles_v2', a); this._log(id, 'modificación', c, u); return a[i];
+  },
+  async setActivo(id, activo, motivo, u) {
+    const a = this._a(), i = a.findIndex(x => x.id === id);
+    a[i] = { ...a[i], activo, modificado_en: new Date().toISOString(), modificado_por: u };
+    LS.set('arboles_v2', a); this._log(id, activo ? 'reactivación' : 'baja', motivo ? { motivo: { antes: '', despues: motivo } } : {}, u);
+  },
+  async reset() { localStorage.removeItem('arboles_v2'); localStorage.removeItem('arboles_hist_v2'); }
+};
+
+function SupabaseStore(sb) {
+  const T = 'arboles', H = 'arboles_historial';
+  const chk = r => { if (r.error) throw new Error(r.error.message); return r.data; };
+  const log = (arbol_id, accion, cambios, usuario) => sb.from(H).insert({ arbol_id, accion, cambios, usuario }).then(chk);
+  return {
+    modo: 'Compartido (Supabase)',
+    async list() { return chk(await sb.from(T).select('*').order('id')); },
+    async get(id) { return chk(await sb.from(T).select('*').eq('id', id).maybeSingle()); },
+    async history(id) { return chk(await sb.from(H).select('*').eq('arbol_id', id).order('fecha', { ascending: false })); },
+    async create(data, u) {
+      const t = chk(await sb.from(T).insert({ ...data, modificado_por: u }).select().single());
+      await log(t.id, 'alta', diff({}, t), u); return t;
+    },
+    async update(id, data, u) {
+      const antes = await this.get(id); const c = diff(antes, data);
+      if (!Object.keys(c).length) return antes;
+      const t = chk(await sb.from(T).update({ ...data, modificado_por: u, modificado_en: new Date().toISOString() }).eq('id', id).select().single());
+      await log(id, 'modificación', c, u); return t;
+    },
+    async setActivo(id, activo, motivo, u) {
+      chk(await sb.from(T).update({ activo, modificado_por: u, modificado_en: new Date().toISOString() }).eq('id', id));
+      await log(id, activo ? 'reactivación' : 'baja', motivo ? { motivo: { antes: '', despues: motivo } } : {}, u);
+    }
+  };
+}
+
+function cargarStore() {
+  if (!CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_ANON_KEY) return Promise.resolve(LocalStore);
+  return new Promise(res => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
+    s.onload = () => res(SupabaseStore(window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY)));
+    s.onerror = () => { toast('No se pudo conectar a Supabase: modo demo'); res(LocalStore); };
+    document.head.appendChild(s);
+  });
+}
+
+/* ============ Mapa ============ */
+const map = L.map('map', { zoomControl: false }).setView(CONFIG.CENTRO_INICIAL, CONFIG.ZOOM_INICIAL);
+L.control.zoom({ position: 'topleft' }).addTo(map);
+const calles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imágenes © Esri' });
+L.control.layers({ 'Calles': calles, 'Satélite': sat }, null, { position: 'topright' }).addTo(map);
+
+const cluster = L.markerClusterGroup({ disableClusteringAtZoom: 18, showCoverageOnHover: false, maxClusterRadius: 50 });
+map.addLayer(cluster);
+
+let store, arboles = [], yo = null, meMarker = null, meCircle = null, seguir = false;
+const pin = color => L.divIcon({ className: 'tree-pin', html: `<span style="background:${color}"></span>`, iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -12] });
+
+function popupDe(a) {
+  const d = document.createElement('div'); d.className = 'pop';
+  d.innerHTML = `<div class="id"></div><div class="sub"></div><button class="btn pri">Ver ficha</button>`;
+  d.querySelector('.id').textContent = a.id;
+  d.querySelector('.sub').textContent = `${a.especie || 'Sin especie'} · ${a.estado || '—'}` + (yo ? ` · a ${fmtDist(dist(yo, [a.lat, a.lng]))}` : '');
+  d.querySelector('button').onclick = () => location.hash = '#/arbol/' + encodeURIComponent(a.id);
+  return d;
+}
+
+function pintar() {
+  cluster.clearLayers();
+  const activos = arboles.filter(a => a.activo !== false);
+  for (const a of activos) {
+    const m = L.marker([a.lat, a.lng], { icon: pin(ESTADOS[a.estado] || '#888') });
+    m.bindPopup(() => popupDe(a)); m._arbolId = a.id; cluster.addLayer(m);
+  }
+  $('#count').textContent = `${activos.length} · ${store.modo}`;
+  cercano();
+}
+
+async function recargar() {
+  try { arboles = await store.list(); pintar(); }
+  catch (e) { toast('Error cargando árboles: ' + e.message); }
+}
+
+/* ============ Ubicación ============ */
+function cercano() {
+  if (!yo) { $('#near').style.display = 'none'; return; }
+  let best = null, bd = Infinity;
+  for (const a of arboles) { if (a.activo === false) continue; const d = dist(yo, [a.lat, a.lng]); if (d < bd) { bd = d; best = a; } }
+  if (!best || $('#pick').style.display === 'block') { $('#near').style.display = 'none'; return; }
+  $('#nearTxt').innerHTML = `Más cercano: <b></b><br><span class="meta"></span>`;
+  $('#nearTxt b').textContent = best.id;
+  $('#nearTxt .meta').textContent = `${best.especie || ''} · a ${fmtDist(bd)}`;
+  $('#nearBtn').onclick = () => location.hash = '#/arbol/' + encodeURIComponent(best.id);
+  $('#near').style.display = 'flex';
+}
+
+function iniciarGPS() {
+  if (!('geolocation' in navigator)) { toast('Este navegador no soporta ubicación'); return; }
+  navigator.geolocation.watchPosition(p => {
+    const primera = !yo;
+    yo = [p.coords.latitude, p.coords.longitude];
+    if (!meMarker) {
+      meMarker = L.marker(yo, { icon: L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [24, 24], iconAnchor: [12, 12] }), zIndexOffset: 1000, interactive: false }).addTo(map);
+      meCircle = L.circle(yo, { radius: p.coords.accuracy, color: '#1a73e8', weight: 1, fillOpacity: .1, interactive: false }).addTo(map);
+    } else { meMarker.setLatLng(yo); meCircle.setLatLng(yo).setRadius(p.coords.accuracy); }
+    if (primera || seguir) map.setView(yo, Math.max(map.getZoom(), 18));
+    cercano();
+  }, e => toast(e.code === 1 ? 'Permiso de ubicación denegado' : 'No se pudo obtener la ubicación'),
+  { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+}
+$('#btnLocate').onclick = () => {
+  seguir = !seguir; $('#btnLocate').classList.toggle('on', seguir);
+  if (yo) map.setView(yo, Math.max(map.getZoom(), 18)); else toast('Buscando tu ubicación…');
+};
+map.on('dragstart', () => { seguir = false; $('#btnLocate').classList.remove('on'); });
+
+/* ============ Elegir posición en el mapa ============ */
+let pickMarker = null, pickCb = null;
+function elegirPosicion(desde, texto, cb) {
+  location.hash = '#/';
+  const p = desde || yo || map.getCenter();
+  pickMarker = L.marker(p, { draggable: true, zIndexOffset: 2000 }).addTo(map);
+  map.setView(p, Math.max(map.getZoom(), 18));
+  $('#pickTxt').textContent = texto; $('#pick').style.display = 'block'; $('#near').style.display = 'none';
+  pickCb = cb;
+}
+function cerrarPick() { if (pickMarker) map.removeLayer(pickMarker); pickMarker = null; $('#pick').style.display = 'none'; cercano(); }
+$('#pickCancel').onclick = () => { const cb = pickCb; cerrarPick(); cb && cb(null); };
+$('#pickMe').onclick = () => { if (yo) { pickMarker.setLatLng(yo); map.setView(yo); } else toast('Todavía no tengo tu ubicación'); };
+$('#pickOk').onclick = () => { const ll = pickMarker.getLatLng(), cb = pickCb; cerrarPick(); cb && cb([+ll.lat.toFixed(6), +ll.lng.toFixed(6)]); };
+
+let borrador = null; // datos del alta en curso
+$('#btnNew').onclick = () => elegirPosicion(yo, 'Poné el pin sobre el árbol nuevo (arrancamos en tu ubicación si la tengo).', ll => {
+  if (!ll) return; borrador = { lat: ll[0], lng: ll[1], estado: 'Bueno' }; location.hash = '#/nuevo';
+});
+
+/* ============ Ficha ============ */
+function formHTML(a) {
+  return CAMPOS.map(c => {
+    const v = a?.[c.k] ?? '';
+    let ctl;
+    if (c.t === 'select') ctl = `<select class="f" id="f_${c.k}">${c.opts.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    else if (c.t === 'textarea') ctl = `<textarea class="f" id="f_${c.k}">${esc(v)}</textarea>`;
+    else ctl = `<input class="f" id="f_${c.k}" type="${c.t}" ${c.step ? `step="${c.step}" inputmode="decimal"` : ''} value="${esc(v)}">`;
+    return `<div class="${c.full ? 'full' : ''}"><label for="f_${c.k}">${esc(c.l)}</label>${ctl}</div>`;
+  }).join('');
+}
+function leerForm() {
+  const o = {};
+  for (const c of CAMPOS) {
+    let v = $('#f_' + c.k).value.trim();
+    if (c.t === 'number') v = v === '' ? null : Number(v);
+    if (c.t === 'date' && v === '') v = null;
+    o[c.k] = v;
+  }
+  o.lat = Number($('#f_lat').value); o.lng = Number($('#f_lng').value);
+  return o;
+}
+function validar(o) {
+  if (!isFinite(o.lat) || !isFinite(o.lng) || Math.abs(o.lat) > 90 || Math.abs(o.lng) > 180) return 'Coordenadas inválidas';
+  if (!o.especie) return 'Falta la especie';
+  return null;
+}
+
+function histHTML(h) {
+  if (!h.length) return '<p class="meta">Sin cambios registrados.</p>';
+  return '<ul class="hist">' + h.map(x => {
+    const cambios = Object.entries(x.cambios || {}).filter(([k]) => x.accion !== 'alta')
+      .map(([k, v]) => `${esc(LABEL[k] || k)}: ${esc(v.antes === '' || v.antes == null ? '—' : v.antes)} → ${esc(v.despues === '' || v.despues == null ? '—' : v.despues)}`).join('<br>');
+    return `<li><b>${esc(x.accion)}</b> por ${esc(x.usuario || '?')} <span class="when">${esc(fmtFecha(x.fecha))}</span>${cambios ? '<br>' + cambios : ''}</li>`;
+  }).join('') + '</ul>';
+}
+
+async function abrirFicha(id) {
+  const nuevo = id === null;
+  let a = nuevo ? borrador : await store.get(id).catch(() => null);
+  if (!a) { toast(nuevo ? 'Elegí primero la posición' : 'No existe el árbol ' + id); location.hash = '#/'; return; }
+  $('#fTitle').textContent = nuevo ? 'Nuevo árbol' : a.id;
+  const color = ESTADOS[a.estado] || '#888';
+  $('#fBody').innerHTML = `
+    ${!nuevo && a.activo === false ? `<div class="baja-box"><b>Dado de baja.</b> No aparece en el mapa. <button class="btn" id="bReact" style="margin-left:6px">Reactivar</button></div>` : ''}
+    ${!nuevo ? `<p class="meta"><span class="badge" style="background:${color}">${esc(a.estado || '—')}</span> Última modificación: ${esc(a.modificado_por || '?')}, ${esc(fmtFecha(a.modificado_en))}${yo ? ' · a ' + fmtDist(dist(yo, [a.lat, a.lng])) + ' de vos' : ''}</p>` : ''}
+    <div class="card"><h3>Datos</h3><div class="grid">${formHTML(a)}</div></div>
+    <div class="card"><h3>Ubicación</h3><div class="grid">
+      <div><label for="f_lat">Latitud</label><input class="f" id="f_lat" inputmode="decimal" value="${esc(a.lat)}"></div>
+      <div><label for="f_lng">Longitud</label><input class="f" id="f_lng" inputmode="decimal" value="${esc(a.lng)}"></div>
+      <div class="full row"><button class="btn" id="bMover">Ajustar en el mapa</button><button class="btn" id="bAqui">Usar mi ubicación</button></div>
+    </div></div>
+    <div class="row" style="margin-bottom:14px">
+      <button class="btn pri" id="bGuardar" style="flex:1">${nuevo ? 'Dar de alta' : 'Guardar cambios'}</button>
+      ${!nuevo && a.activo !== false ? '<button class="btn danger" id="bBaja">Dar de baja</button>' : ''}
+    </div>
+    ${!nuevo ? `<div class="card"><h3>Historial</h3><div id="hist"><p class="meta">Cargando…</p></div></div>` : ''}
+    ${store === LocalStore ? `<p class="meta">Modo demo: los cambios se guardan solo en este navegador. <button class="btn" id="bReset" style="height:34px;margin-left:4px">Restaurar datos de ejemplo</button></p>` : ''}`;
+
+  $('#ficha').classList.add('open'); $('#ficha').setAttribute('aria-hidden', 'false');
+
+  $('#bAqui').onclick = () => { if (!yo) return toast('Todavía no tengo tu ubicación'); $('#f_lat').value = yo[0].toFixed(6); $('#f_lng').value = yo[1].toFixed(6); toast('Coordenadas actualizadas (falta guardar)'); };
+  $('#bMover').onclick = () => {
+    const actual = leerForm(); const vuelta = nuevo ? '#/nuevo' : '#/arbol/' + encodeURIComponent(a.id);
+    const base = { ...a, ...actual };
+    elegirPosicion([actual.lat, actual.lng], 'Arrastrá el pin a la posición correcta.', ll => {
+      if (ll) { base.lat = ll[0]; base.lng = ll[1]; }
+      borradorEdicion = base; if (nuevo) borrador = base; location.hash = vuelta;
+    });
+  };
+  if (borradorEdicion && !nuevo && borradorEdicion.id === a.id) { // volver de "ajustar en mapa" sin perder lo editado
+    for (const c of CAMPOS) { const el = $('#f_' + c.k); if (el) el.value = borradorEdicion[c.k] ?? ''; }
+    $('#f_lat').value = borradorEdicion.lat; $('#f_lng').value = borradorEdicion.lng; borradorEdicion = null;
+  }
+  $('#bGuardar').onclick = async () => {
+    const o = leerForm(), err = validar(o); if (err) return toast(err);
+    const u = await usuario(); if (!u) return;
+    $('#bGuardar').disabled = true;
+    try {
+      const t = nuevo ? await store.create(o, u) : await store.update(a.id, o, u);
+      toast(nuevo ? `Árbol ${t.id} dado de alta` : 'Cambios guardados');
+      borrador = null; await recargar();
+      if (nuevo) location.hash = '#/arbol/' + encodeURIComponent(t.id); else abrirFicha(a.id);
+    } catch (e) { toast('Error: ' + e.message); $('#bGuardar').disabled = false; }
+  };
+  const bBaja = $('#bBaja');
+  if (bBaja) bBaja.onclick = async () => {
+    const motivo = await modal({ titulo: `Dar de baja ${a.id}`, texto: 'Deja de verse en el mapa pero queda en el historial y se puede reactivar.', input: true, placeholder: 'Motivo (ej. extraído, caído)', ok: 'Dar de baja', danger: true });
+    if (motivo === null) return; const u = await usuario(); if (!u) return;
+    try { await store.setActivo(a.id, false, motivo, u); toast(`${a.id} dado de baja`); await recargar(); location.hash = '#/'; }
+    catch (e) { toast('Error: ' + e.message); }
+  };
+  const bReact = $('#bReact');
+  if (bReact) bReact.onclick = async () => { const u = await usuario(); if (!u) return; await store.setActivo(a.id, true, '', u); toast('Reactivado'); await recargar(); abrirFicha(a.id); };
+  const bReset = $('#bReset');
+  if (bReset) bReset.onclick = async () => { if (await modal({ titulo: 'Restaurar datos de ejemplo', texto: 'Se pierden los cambios hechos en este navegador.', ok: 'Restaurar', danger: true })) { await LocalStore.reset(); await recargar(); location.hash = '#/'; } };
+  if (!nuevo) store.history(a.id).then(h => { const el = $('#hist'); if (el) el.innerHTML = histHTML(h); }).catch(e => { const el = $('#hist'); if (el) el.textContent = 'Error: ' + e.message; });
+}
+let borradorEdicion = null;
+
+function cerrarFicha() { $('#ficha').classList.remove('open'); $('#ficha').setAttribute('aria-hidden', 'true'); }
+$('#fBack').onclick = () => location.hash = '#/';
+
+/* ============ Rutas: #/  #/arbol/ID  #/nuevo ============ */
+function ruta() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h.startsWith('/arbol/')) abrirFicha(h.slice(7));
+  else if (h === '/nuevo') abrirFicha(null);
+  else cerrarFicha();
+}
+window.addEventListener('hashchange', ruta);
+
+/* ============ Búsqueda por ID ============ */
+$('#search').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  let q = e.target.value.trim().toUpperCase(); if (!q) return;
+  if (/^\d+$/.test(q)) q = 'A-' + q.padStart(4, '0');
+  const a = arboles.find(x => x.id.toUpperCase() === q);
+  if (!a) return toast('No encontré ' + q);
+  e.target.blur();
+  if (a.activo === false) { location.hash = '#/arbol/' + encodeURIComponent(a.id); return; }
+  map.setView([a.lat, a.lng], 19);
+  cluster.eachLayer(m => { if (m._arbolId === a.id) setTimeout(() => m.openPopup(), 300); });
+});
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden && store && store !== LocalStore) recargar(); });
+
+/* ============ Arranque ============ */
+cargarStore().then(async s => { store = s; await recargar(); ruta(); iniciarGPS(); });
+}
+</script>
+</body>
+</html>
