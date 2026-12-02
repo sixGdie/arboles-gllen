@@ -4,6 +4,10 @@
 -- Se puede volver a ejecutar sin romper nada (es idempotente).
 -- =====================================================================
 
+-- Funciones internas (permisos y triggers) en un esquema que la API REST no expone
+create schema if not exists privado;
+grant usage on schema privado to authenticated;
+
 -- ---------- Roles y perfiles ----------
 -- pendiente: se registró pero un admin todavía no lo aprobó (no ve nada)
 -- lector:    ve el mapa y las fichas
@@ -21,29 +25,29 @@ create table if not exists perfiles (
   creado_en timestamptz not null default now()
 );
 
-create or replace function mi_rol() returns rol_usuario
-language sql stable security definer set search_path = public as $$
+create or replace function privado.mi_rol() returns rol_usuario
+language sql stable security definer set search_path = public, privado as $$
   select rol from perfiles where id = auth.uid()
 $$;
 
-create or replace function puede_editar() returns boolean
-language sql stable security definer set search_path = public as $$
+create or replace function privado.puede_editar() returns boolean
+language sql stable security definer set search_path = public, privado as $$
   select coalesce(mi_rol() in ('editor','admin'), false)
 $$;
 
-create or replace function es_admin() returns boolean
-language sql stable security definer set search_path = public as $$
+create or replace function privado.es_admin() returns boolean
+language sql stable security definer set search_path = public, privado as $$
   select coalesce(mi_rol() = 'admin', false)
 $$;
 
-create or replace function puede_ver() returns boolean
-language sql stable security definer set search_path = public as $$
+create or replace function privado.puede_ver() returns boolean
+language sql stable security definer set search_path = public, privado as $$
   select coalesce(mi_rol() in ('lector','editor','admin'), false)
 $$;
 
 -- Cada usuario nuevo de Auth obtiene un perfil "pendiente"
-create or replace function crear_perfil() returns trigger
-language plpgsql security definer set search_path = public as $$
+create or replace function privado.crear_perfil() returns trigger
+language plpgsql security definer set search_path = public, privado as $$
 begin
   insert into perfiles (id, email, nombre)
   values (new.id, new.email, coalesce(new.raw_user_meta_data->>'nombre', split_part(new.email, '@', 1)))
@@ -53,15 +57,15 @@ end $$;
 
 drop trigger if exists al_crear_usuario on auth.users;
 create trigger al_crear_usuario after insert on auth.users
-  for each row execute function crear_perfil();
+  for each row execute function privado.crear_perfil();
 
 -- Solo un admin cambia roles. Nadie se cambia el rol a sí mismo.
-create or replace function proteger_rol() returns trigger
-language plpgsql security definer set search_path = public as $$
+create or replace function privado.proteger_rol() returns trigger
+language plpgsql security definer set search_path = public, privado as $$
 begin
   -- auth.uid() nulo = consola SQL de Supabase (se permite, para crear el primer admin)
   if new.rol is distinct from old.rol and auth.uid() is not null then
-    if not es_admin() then raise exception 'Solo un administrador puede cambiar roles'; end if;
+    if not privado.es_admin() then raise exception 'Solo un administrador puede cambiar roles'; end if;
     if new.id = auth.uid() then raise exception 'No podés cambiar tu propio rol'; end if;
   end if;
   return new;
@@ -69,15 +73,15 @@ end $$;
 
 drop trigger if exists proteger_rol on perfiles;
 create trigger proteger_rol before update on perfiles
-  for each row execute function proteger_rol();
+  for each row execute function privado.proteger_rol();
 
 alter table perfiles enable row level security;
 drop policy if exists perfiles_ver on perfiles;
 create policy perfiles_ver on perfiles for select to authenticated
-  using (id = auth.uid() or puede_ver());
+  using (id = auth.uid() or privado.puede_ver());
 drop policy if exists perfiles_editar on perfiles;
 create policy perfiles_editar on perfiles for update to authenticated
-  using (id = auth.uid() or es_admin()) with check (id = auth.uid() or es_admin());
+  using (id = auth.uid() or privado.es_admin()) with check (id = auth.uid() or privado.es_admin());
 
 -- ---------- Árboles ----------
 create sequence if not exists arboles_seq;
@@ -114,10 +118,10 @@ create table if not exists arboles_historial (
 create index if not exists historial_arbol_idx on arboles_historial (arbol_id, fecha desc);
 
 -- Antes de modificar: sello de quién/cuándo, y la baja solo la hace un admin
-create or replace function arboles_antes_update() returns trigger
-language plpgsql security definer set search_path = public as $$
+create or replace function privado.arboles_antes_update() returns trigger
+language plpgsql security definer set search_path = public, privado as $$
 begin
-  if new.activo is distinct from old.activo and auth.uid() is not null and not es_admin() then
+  if new.activo is distinct from old.activo and auth.uid() is not null and not privado.es_admin() then
     raise exception 'Solo un administrador puede dar de baja o reactivar árboles';
   end if;
   if new.activo then new.motivo_baja := null; end if;
@@ -131,11 +135,11 @@ end $$;
 
 drop trigger if exists arboles_antes_update on arboles;
 create trigger arboles_antes_update before update on arboles
-  for each row execute function arboles_antes_update();
+  for each row execute function privado.arboles_antes_update();
 
 -- Historial automático: lo escribe la base, no la app, así no se puede saltear
-create or replace function arboles_historial_trg() returns trigger
-language plpgsql security definer set search_path = public as $$
+create or replace function privado.arboles_historial_trg() returns trigger
+language plpgsql security definer set search_path = public, privado as $$
 declare
   c jsonb;
   acc text;
@@ -166,35 +170,35 @@ end $$;
 
 drop trigger if exists arboles_historial_trg on arboles;
 create trigger arboles_historial_trg after insert or update on arboles
-  for each row execute function arboles_historial_trg();
+  for each row execute function privado.arboles_historial_trg();
 
 alter table arboles enable row level security;
 alter table arboles_historial enable row level security;
 
 drop policy if exists arboles_ver on arboles;
-create policy arboles_ver on arboles for select to authenticated using (puede_ver());
+create policy arboles_ver on arboles for select to authenticated using (privado.puede_ver());
 drop policy if exists arboles_alta on arboles;
-create policy arboles_alta on arboles for insert to authenticated with check (puede_editar());
+create policy arboles_alta on arboles for insert to authenticated with check (privado.puede_editar());
 drop policy if exists arboles_modificar on arboles;
 create policy arboles_modificar on arboles for update to authenticated
-  using (puede_editar()) with check (puede_editar());
+  using (privado.puede_editar()) with check (privado.puede_editar());
 -- Sin política DELETE: nadie borra físicamente desde la app.
 
 drop policy if exists historial_ver on arboles_historial;
-create policy historial_ver on arboles_historial for select to authenticated using (puede_ver());
+create policy historial_ver on arboles_historial for select to authenticated using (privado.puede_ver());
 -- Sin políticas de escritura: solo el trigger escribe el historial.
 
 -- Importación masiva: inserta o actualiza en una sola transacción,
 -- marca el historial como "importación" y deja la secuencia de IDs al día.
 create or replace function importar_arboles(filas jsonb) returns jsonb
-language plpgsql security invoker set search_path = public as $$
+language plpgsql security invoker set search_path = public, privado as $$
 declare
   f jsonb;
   nuevos int := 0;
   actualizados int := 0;
   existe boolean;
 begin
-  if not puede_editar() then raise exception 'Sin permiso para importar'; end if;
+  if not privado.puede_editar() then raise exception 'Sin permiso para importar'; end if;
   perform set_config('arboles.accion', 'importación', true);
 
   for f in select * from jsonb_array_elements(filas) loop
@@ -224,11 +228,16 @@ begin
     end if;
   end loop;
 
+  perform set_config('arboles.accion', '', true);
   perform setval('arboles_seq', greatest(
-    (select coalesce(max(substring(id from '^A-(\d+)$')::int), 0) from arboles), 1));
+    (select coalesce(max(substring(id from '^A-(\d+)$')::int), 0) from arboles), 1),
+    exists (select 1 from arboles where id ~ '^A-\d+$'));
 
   return jsonb_build_object('nuevos', nuevos, 'actualizados', actualizados);
 end $$;
+
+revoke execute on function public.importar_arboles(jsonb) from public, anon;
+grant execute on function public.importar_arboles(jsonb) to authenticated;
 
 -- ---------- Fotos ----------
 create table if not exists arboles_fotos (
@@ -243,11 +252,11 @@ create index if not exists fotos_arbol_idx on arboles_fotos (arbol_id, creado_en
 
 alter table arboles_fotos enable row level security;
 drop policy if exists fotos_ver on arboles_fotos;
-create policy fotos_ver on arboles_fotos for select to authenticated using (puede_ver());
+create policy fotos_ver on arboles_fotos for select to authenticated using (privado.puede_ver());
 drop policy if exists fotos_alta on arboles_fotos;
-create policy fotos_alta on arboles_fotos for insert to authenticated with check (puede_editar());
+create policy fotos_alta on arboles_fotos for insert to authenticated with check (privado.puede_editar());
 drop policy if exists fotos_borrar on arboles_fotos;
-create policy fotos_borrar on arboles_fotos for delete to authenticated using (es_admin());
+create policy fotos_borrar on arboles_fotos for delete to authenticated using (privado.es_admin());
 
 -- Bucket privado: las fotos solo se ven con sesión iniciada
 insert into storage.buckets (id, name, public) values ('fotos', 'fotos', false)
@@ -255,13 +264,17 @@ insert into storage.buckets (id, name, public) values ('fotos', 'fotos', false)
 
 drop policy if exists fotos_obj_ver on storage.objects;
 create policy fotos_obj_ver on storage.objects for select to authenticated
-  using (bucket_id = 'fotos' and puede_ver());
+  using (bucket_id = 'fotos' and privado.puede_ver());
 drop policy if exists fotos_obj_alta on storage.objects;
 create policy fotos_obj_alta on storage.objects for insert to authenticated
-  with check (bucket_id = 'fotos' and puede_editar());
+  with check (bucket_id = 'fotos' and privado.puede_editar());
 drop policy if exists fotos_obj_borrar on storage.objects;
 create policy fotos_obj_borrar on storage.objects for delete to authenticated
-  using (bucket_id = 'fotos' and es_admin());
+  using (bucket_id = 'fotos' and privado.es_admin());
+
+-- Permisos de las funciones internas: las políticas RLS necesitan EXECUTE en las de permisos
+revoke all on all functions in schema privado from public, anon, authenticated;
+grant execute on function privado.mi_rol(), privado.puede_editar(), privado.es_admin(), privado.puede_ver() to authenticated;
 
 -- ---------- Primer administrador ----------
 -- Después de crear tu usuario desde la app (o en Authentication > Users),

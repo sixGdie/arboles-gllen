@@ -20,24 +20,21 @@ Desde ahí, cada cambio que subas a `main` se publica solo.
 
 > Si al subir por la web no aparece la carpeta `.github`, creala a mano: **Add file → Create new file**, nombre `.github/workflows/deploy.yml` y pegá el contenido del archivo.
 
-## 2. Conectar Supabase (datos compartidos)
+## 2. Supabase (datos compartidos)
 
-1. Creá una cuenta y un proyecto en [supabase.com](https://supabase.com) (plan gratis). Conviene usar un email institucional.
-2. **SQL Editor → New query**: pegá todo `supabase/schema.sql` y tocá **Run**.
-3. **Authentication → URL Configuration**: en *Site URL* poné el link de GitHub Pages (`https://USUARIO.github.io/arboles/`). Así los emails de confirmación y de recuperar contraseña vuelven a la app.
-4. **Project Settings → API**: copiá la *Project URL* y la clave *anon public*.
-5. En GitHub: **Settings → Secrets and variables → Actions → pestaña Variables → New repository variable**:
-   - `VITE_SUPABASE_URL` = la Project URL
-   - `VITE_SUPABASE_ANON_KEY` = la clave anon
-   
-   (La clave *anon* está pensada para ir en la web; la seguridad la dan los permisos de la base. La *service_role* no la pongas nunca.)
-6. **Actions → Publicar → Run workflow** para que se vuelva a publicar con esos datos.
-7. Entrá a la app, tocá **Crear cuenta** y confirmá el email.
-8. Hacete administrador: en **SQL Editor** ejecutá
-   ```sql
-   update perfiles set rol = 'admin' where email = 'tu-email@...';
-   ```
-9. Listo. El resto del equipo crea su cuenta desde la app y vos los aprobás en **Menú → Usuarios**.
+La app ya está conectada al proyecto **arbolado-guaymallen** (región São Paulo). Los datos de conexión están en `.env.production`: la clave es la *publishable*, pública por diseño, porque la seguridad la dan los permisos de la base. La `service_role` no va nunca en el código.
+
+El esquema está en `supabase/schema.sql`. Para recrearlo en otro proyecto: **SQL Editor → New query**, pegarlo y **Run**, y después cambiar los datos de `.env.production`.
+
+Configuración de Auth (en el panel de Supabase, una sola vez):
+1. **Authentication → URL Configuration → Site URL:** `https://sixgdie.github.io/arboles-gllen/`
+2. **Authentication → Sign In / Providers → Email:** desactivar **Confirm email**. El servidor de correo gratuito de Supabase solo envía emails a los miembros del equipo de Supabase, así que nadie más podría confirmar su cuenta. Sin confirmación no se pierde seguridad: toda cuenta nueva queda *pendiente* hasta que un admin la aprueba.
+
+Para hacer admin a alguien desde el SQL Editor:
+```sql
+update perfiles set rol = 'admin' where email = 'email@ejemplo.com';
+```
+El resto de los usuarios se aprueba desde la app, en **Menú → Usuarios**.
 
 ### Roles
 
@@ -72,7 +69,7 @@ Menú → **Importar árboles**. Acepta CSV, Excel (.xlsx), KML (Google Earth / 
 
 ```bash
 npm install
-cp .env.example .env.local   # opcional: datos de Supabase
+cp .env.example .env.local   # opcional: vacío = modo demo en local
 npm run dev                  # http://localhost:5173
 npm test                     # tests de coordenadas e importador
 npm run build
