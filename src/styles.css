@@ -128,3 +128,5 @@ textarea.f { height: 90px; padding: 10px; resize: vertical; }
 .banner { position: fixed; z-index: 950; top: var(--top); left: 0; right: 0; background: #fff4d6; color: #5c4400;
   font-size: 13px; padding: 8px 12px; border-bottom: 1px solid #f0d78a; }
 .panel .centro { min-height: calc(100% - var(--top)); }
+.actualizar { position: fixed; z-index: 2050; left: 12px; right: 12px; top: calc(var(--top) + 8px); background: #fff; border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.25); padding: 8px 8px 8px 14px; display: flex; gap: 10px; align-items: center; justify-content: space-between; font-size: 14px; }
