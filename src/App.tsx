@@ -153,7 +153,8 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
           <button className={'fab locate' + (seguir ? ' on' : '')} onClick={centrarEnMi} aria-label="Centrar en mi ubicación" aria-pressed={seguir}>{Icono.mira}</button>
           {editor && <button className="fab nuevo" onClick={() => ir('/nuevo')}>{Icono.mas}Nuevo árbol</button>}
           {gpsUtil && activos.length ? (
-            <Cercanos pos={geo.pos!} precision={geo.precision!} activos={activos} onVer={id => ir('/arbol/' + id)} />
+            <Cercanos pos={geo.pos!} precision={geo.precision!} activos={activos} onVer={id => ir('/arbol/' + id)}
+              onIr={id => { setSeguir(false); setEnfocar({ id, n: Date.now() }); }} />
           ) : (
           <div className="barra">
               <div className="grow small">

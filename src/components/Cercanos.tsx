@@ -11,8 +11,10 @@ const MAX = 6;
  * Barra inferior con los árboles cercanos. Cuando hay varios dentro del margen de error del GPS
  * no se adivina cuál es: se listan con especie, estado, dirección y foto para elegir mirando.
  */
-export function Cercanos({ pos, precision, activos, onVer }: {
-  pos: LatLng; precision: number; activos: Arbol[]; onVer: (id: string) => void;
+export function Cercanos({ pos, precision, activos, onVer, onIr }: {
+  pos: LatLng; precision: number; activos: Arbol[];
+  onVer: (id: string) => void;   // abrir la ficha
+  onIr: (id: string) => void;    // llevar el mapa hasta el árbol
 }) {
   const [abierto, setAbierto] = useState(false);
   const [fotos, setFotos] = useState<Record<string, string>>({});
@@ -41,12 +43,17 @@ export function Cercanos({ pos, precision, activos, onVer }: {
     <div className={'barra cercanos' + (abierto && varios ? ' abierto' : '')}>
       {!varios ? (
         <>
-          <Miniatura url={fotos[primero.a.id]} estado={primero.a.estado} />
-          <div className="grow">
-            <div className="fila-tit"><b>{primero.a.especie}</b> <Placa id={primero.a.id} /></div>
-            <div className="small muted">Más cercano, a {fmtDist(primero.d)} <Flecha grados={primero.r} /> {cardinal(primero.r)}. GPS ±{fmtDist(precision)}</div>
-          </div>
-          <button className="btn pri" onClick={() => onVer(primero.a.id)}>Ver ficha</button>
+          {/* Tocar el árbol lleva el mapa hasta él (útil cuando está lejos) */}
+          <button className="fila-btn" onClick={() => onIr(primero.a.id)} aria-label={`Ver ${primero.a.especie} ${primero.a.id} en el mapa`}>
+            <Miniatura url={fotos[primero.a.id]} estado={primero.a.estado} />
+            <span className="grow">
+              <span className="fila-tit"><b>{primero.a.especie}</b> <Placa id={primero.a.id} /></span>
+              <span className="small muted block">Más cercano, a {fmtDist(primero.d)} <Flecha grados={primero.r} /> {cardinal(primero.r)}</span>
+            </span>
+          </button>
+          {primero.d > radio
+            ? <button className="btn pri" onClick={() => onIr(primero.a.id)}>Ir al árbol</button>
+            : <button className="btn pri" onClick={() => onVer(primero.a.id)}>Ver ficha</button>}
         </>
       ) : (
         <>
