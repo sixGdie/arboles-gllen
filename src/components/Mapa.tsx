@@ -36,7 +36,7 @@ function iconoGrupo(cluster: { getAllChildMarkers(): L.Marker[]; getChildCount()
     acum += cuenta[e];
     return `${ESTADOS[e]} ${desde.toFixed(2)}% ${((acum / total) * 100).toFixed(2)}%`;
   });
-  const tam = total < 10 ? 38 : total < 100 ? 46 : total < 1000 ? 54 : 62;
+  const tam = total < 10 ? 28 : total < 100 ? 34 : total < 1000 ? 40 : 46;
   const detalle = ORDEN_ESTADOS.filter(e => cuenta[e]).map(e => `${cuenta[e]} ${NOMBRE[e][cuenta[e] === 1 ? 0 : 1]}`).join(', ');
   return L.divIcon({
     className: 'grupo',
@@ -152,6 +152,24 @@ function CapaElegir({ pos, onMover }: { pos: [number, number]; onMover: (p: [num
   );
 }
 
+/**
+ * Escala de los pines según el zoom: de lejos un punto chico (ver dónde hay árboles sin tapar el mapa),
+ * de cerca el pin completo con la letra del estado (identificar árbol por árbol).
+ */
+function EscalaPines() {
+  const map = useMap();
+  useEffect(() => {
+    const aplicar = () => {
+      const z = map.getZoom();
+      map.getContainer().dataset.escala = z <= 15 ? 'lejos' : z <= 17 ? 'medio' : 'cerca';
+    };
+    aplicar();
+    map.on('zoomend', aplicar);
+    return () => { map.off('zoomend', aplicar); };
+  }, [map]);
+  return null;
+}
+
 /** Al arrastrar el mapa se corta el seguimiento */
 function Arrastre({ onArrastre }: { onArrastre: () => void }) {
   useMapEvents({ dragstart: onArrastre });
@@ -188,6 +206,7 @@ export function Mapa(props: {
         </LayersControl.BaseLayer>
       </LayersControl>
       <CapaArboles arboles={props.arboles} geo={props.geo} onVer={props.onVer} enfocar={props.enfocar} />
+      <EscalaPines />
       <CapaYo geo={props.geo} seguir={props.seguir} />
       <Arrastre onArrastre={props.onArrastre} />
       <Ir destino={props.irA} />

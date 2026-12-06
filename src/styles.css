@@ -81,7 +81,10 @@ a { color: var(--riego-osc); font-weight: 600; }
 .mapa { position: fixed !important; inset: var(--top) 0 0 0; background: #DDE3DF; }
 .leaflet-container { font: inherit; }
 .tree-pin span { display: block; width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid #fff; color: #fff;
-  font: 700 13px/21px var(--f-cond); text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  font: 700 13px/21px var(--f-cond); text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.5); transition: transform .15s; }
+/* De lejos: punto de ~11 px sin letra; zoom medio: ~18 px; de cerca: pin completo con letra */
+.mapa[data-escala="lejos"] .tree-pin span { transform: scale(.42); color: transparent; box-shadow: 0 0 2px rgba(0,0,0,.6); }
+.mapa[data-escala="medio"] .tree-pin span { transform: scale(.7); color: transparent; }
 .pick-pin div { width: 36px; height: 46px; background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 46'%3E%3Cpath d='M18 45C18 45 34 28 34 17A16 16 0 0 0 2 17C2 28 18 45 18 45Z' fill='%23B3341A' stroke='%23fff' stroke-width='2.5'/%3E%3Ccircle cx='18' cy='17' r='6' fill='%23fff'/%3E%3C/svg%3E"); }
 .leaflet-popup-content-wrapper { border-radius: 12px; }
 .leaflet-popup-content { margin: 14px 16px; }
@@ -90,9 +93,9 @@ a { color: var(--riego-osc); font-weight: 600; }
 .pop .btn { width: 100%; margin-top: 8px; }
 /* Grupos: anillo con la proporción de estados y el total en el centro, neutro */
 .grupo { background: none; border: 0; }
-.grupo-anillo { border-radius: 50%; display: grid; place-items: center; box-shadow: 0 1px 5px rgba(0,0,0,.45); cursor: pointer; }
-.grupo-anillo span { width: calc(100% - 12px); height: calc(100% - 12px); border-radius: 50%; display: grid; place-items: center;
-  background: var(--sup); color: var(--tinta); font: 700 15px/1 var(--f-cond); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.grupo-anillo { border-radius: 50%; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.4); cursor: pointer; }
+.grupo-anillo span { width: calc(100% - 9px); height: calc(100% - 9px); border-radius: 50%; display: grid; place-items: center;
+  background: var(--sup); color: var(--tinta); font: 700 13px/1 var(--f-cond); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
 
 .fab { position: fixed; z-index: 900; right: 12px; border: 0; border-radius: 14px; background: var(--sup); color: var(--tinta);
   box-shadow: 0 2px 10px rgba(23,37,28,.3); height: 52px; min-width: 52px; display: flex; align-items: center; justify-content: center; gap: 6px;
@@ -263,3 +266,4 @@ textarea.f { height: 100px; padding: 12px; resize: vertical; }
   .especie { font-size: 27px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .tree-pin span { transition: none; } }
