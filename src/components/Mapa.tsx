@@ -3,7 +3,6 @@ import L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
 import { Circle, CircleMarker, LayersControl, MapContainer, Marker, Pane, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import type { Arbol } from '../types';
 import { CENTRO, ESTADOS, PRECISION_OK, ZOOM_INICIAL } from '../config';
 import { dist, enZona, fmtDist } from '../lib/geo';
@@ -15,6 +14,37 @@ const pin = (color: string, letra: string) => L.divIcon({
   html: `<span style="background:${color}">${letra}</span>`,
   iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -12]
 });
+
+const ORDEN_ESTADOS: Arbol['estado'][] = ['Bueno', 'Regular', 'Malo', 'Seco'];
+const NOMBRE: Record<Arbol['estado'], [string, string]> = { Bueno: ['bueno', 'buenos'], Regular: ['regular', 'regulares'], Malo: ['malo', 'malos'], Seco: ['seco', 'secos'] };
+const estadoDe = new WeakMap<L.Marker, Arbol['estado']>();
+
+/**
+ * Grupo de árboles: el número en el centro (neutro) y un anillo con la proporción de cada estado,
+ * con los mismos colores que los pines. De lejos se ve qué zonas concentran árboles secos o en mal estado.
+ */
+function iconoGrupo(cluster: { getAllChildMarkers(): L.Marker[]; getChildCount(): number }) {
+  const total = cluster.getChildCount();
+  const cuenta: Record<string, number> = {};
+  for (const m of cluster.getAllChildMarkers()) {
+    const e = estadoDe.get(m) || 'Bueno';
+    cuenta[e] = (cuenta[e] || 0) + 1;
+  }
+  let acum = 0;
+  const tramos = ORDEN_ESTADOS.filter(e => cuenta[e]).map(e => {
+    const desde = (acum / total) * 100;
+    acum += cuenta[e];
+    return `${ESTADOS[e]} ${desde.toFixed(2)}% ${((acum / total) * 100).toFixed(2)}%`;
+  });
+  const tam = total < 10 ? 38 : total < 100 ? 46 : total < 1000 ? 54 : 62;
+  const detalle = ORDEN_ESTADOS.filter(e => cuenta[e]).map(e => `${cuenta[e]} ${NOMBRE[e][cuenta[e] === 1 ? 0 : 1]}`).join(', ');
+  return L.divIcon({
+    className: 'grupo',
+    html: `<div class="grupo-anillo" style="width:${tam}px;height:${tam}px;background:conic-gradient(${tramos.join(',')})" title="${total} árboles: ${detalle}"><span>${total}</span></div>`,
+    iconSize: [tam, tam],
+    iconAnchor: [tam / 2, tam / 2]
+  });
+}
 
 const pinElegir = L.divIcon({
   className: 'pick-pin',
@@ -35,7 +65,10 @@ function CapaArboles({ arboles, geo, onVer, enfocar }: {
   onVerRef.current = onVer;
 
   useEffect(() => {
-    const g = new MarkerClusterGroup({ disableClusteringAtZoom: 18, showCoverageOnHover: false, maxClusterRadius: 50 });
+    const g = new MarkerClusterGroup({
+      disableClusteringAtZoom: 18, showCoverageOnHover: false, maxClusterRadius: 50,
+      iconCreateFunction: iconoGrupo as never
+    });
     // los tipos de markercluster 2.x apuntan a Leaflet 2; en runtime es compatible con 1.9
     const capa = g as unknown as L.Layer;
     map.addLayer(capa);
@@ -49,6 +82,7 @@ function CapaArboles({ arboles, geo, onVer, enfocar }: {
     marcadores.current.clear();
     const lista = arboles.filter(a => a.activo).map(a => {
       const m = L.marker([a.lat, a.lng], { icon: pin(ESTADOS[a.estado] || '#888', letraEstado(a.estado)), title: `${a.id}, ${a.especie}, ${a.estado}` });
+      estadoDe.set(m, a.estado);
       m.bindPopup(() => {
         const d = document.createElement('div');
         d.className = 'pop';
