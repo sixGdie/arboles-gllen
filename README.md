@@ -59,7 +59,9 @@ Los permisos los controla la base de datos (Row Level Security), no la app: aunq
 
 ### Importar
 
-Menú → **Importar árboles**. Acepta CSV, Excel (.xlsx), KML (Google Earth / My Maps) y GeoJSON.
+Menú → **Importar árboles**. Acepta CSV, Excel (.xlsx), KML o KMZ (Google My Maps / Google Earth) y GeoJSON.
+
+**Desde Google My Maps:** en el mapa, menú ⋮ → *Exportar a KML/KMZ* → elegir la capa o todo el mapa → *Descargar*. El nombre de cada punto se toma como especie y las columnas de la tabla de la capa (Estado, Altura, Notas…) se detectan por nombre. Las líneas y áreas se ignoran.
 
 - Las columnas se detectan por nombre (`latitud`, `lat`, `y`, `especie`, `codigo`…). Si algo no se detecta, se corrige a mano.
 - **Coordenadas:** decimales (`-32,8995`), grados/minutos/segundos (`32°53'58"S`) o planas **POSGAR / Gauss-Krüger** (faja 2 para Guaymallén). Se detectan solas, y si latitud y longitud vienen invertidas se corrigen.

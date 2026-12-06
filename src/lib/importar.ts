@@ -4,7 +4,12 @@ import type { ArbolInput, Estado } from '../types';
 import { convertir, type Sistema } from './coords';
 import { enZona } from './geo';
 
-export interface Tabla { columnas: string[]; filas: Record<string, unknown>[] }
+export interface Tabla {
+  columnas: string[];
+  filas: Record<string, unknown>[];
+  /** Elementos del archivo que no son puntos (líneas o áreas de My Maps): no se importan */
+  ignorados?: number;
+}
 
 /** Campos destino del importador */
 export const DESTINOS = ['id', 'especie', 'estado', 'distrito', 'altura_m', 'dap_cm', 'fecha_plantacion', 'direccion', 'observaciones', 'lat', 'lng'] as const;
@@ -15,7 +20,7 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 
 const SINONIMOS: Record<Destino, string[]> = {
   id: ['id', 'id_arbol', 'codigo', 'cod', 'nro', 'numero', 'n', 'arbol'],
-  especie: ['especie', 'nombre_comun', 'nombre', 'name', 'species', 'tipo'],
+  especie: ['especie', 'nombre_comun', 'nombre', 'name', 'title', 'titulo', 'species', 'tipo'],
   estado: ['estado', 'condicion', 'estado_sanitario', 'state'],
   distrito: ['distrito', 'barrio', 'zona'],
   altura_m: ['altura_m', 'altura', 'alto', 'height'],
@@ -57,28 +62,33 @@ export async function leerArchivo(file: File): Promise<Tabla> {
       .map(f => Object.fromEntries(columnas.map((c, i) => [c, f[i] instanceof Date ? (f[i] as Date).toISOString().slice(0, 10) : f[i]])));
     return { columnas, filas };
   }
-  if (ext === 'kml' || ext === 'geojson' || ext === 'json') {
-    let fc: { features?: { geometry?: { type: string; coordinates: number[] } | null; properties?: Record<string, unknown> | null }[] };
-    if (ext === 'kml') {
-      const doc = new DOMParser().parseFromString(await file.text(), 'text/xml');
-      fc = kml(doc) as typeof fc;
+  if (ext === 'kml' || ext === 'kmz' || ext === 'geojson' || ext === 'json') {
+    type Feature = { geometry?: { type: string; coordinates: number[] } | null; properties?: Record<string, unknown> | null };
+    let fc: { features?: Feature[] };
+    if (ext === 'kml' || ext === 'kmz') {
+      const xml = ext === 'kmz' ? await kmlDeKmz(file) : await file.text();
+      fc = kml(new DOMParser().parseFromString(xml, 'text/xml')) as typeof fc;
     } else {
-      fc = JSON.parse(await file.text());
+      try { fc = JSON.parse(await file.text()); }
+      catch { throw new Error('El archivo .json no es un GeoJSON válido'); }
     }
-    const filas = (fc.features || [])
-      .filter(f => f.geometry?.type === 'Point')
-      .map(f => {
-        const p = { ...(f.properties || {}) };
-        // GeoJSON guarda [longitud, latitud]
-        const [lng, lat] = f.geometry!.coordinates;
-        delete p.styleUrl; delete p.styleHash; delete p['icon-scale']; delete p['icon-color'];
-        return { ...p, lat, lng };
-      });
+    const todos = fc.features || [];
+    const puntos = todos.filter(f => f.geometry?.type === 'Point' && Array.isArray(f.geometry.coordinates));
+    const filas = puntos.map(f => {
+      const p = aplanar(f.properties || {});
+      // Propiedades de estilo que agregan Google My Maps / Google Earth: no son datos
+      for (const k of Object.keys(p)) if (/^(styleUrl|styleHash|styleMapHash|icon|icon-.*|stroke.*|fill.*|gx_media_links|visibility)$/i.test(k)) delete p[k];
+      // My Maps escribe la descripción en HTML: se pasa a texto
+      for (const k of Object.keys(p)) if (typeof p[k] === 'string' && /<[a-z][\s\S]*>/i.test(p[k] as string)) p[k] = htmlATexto(p[k] as string);
+      // GeoJSON guarda [longitud, latitud]
+      const [lng, lat] = f.geometry!.coordinates;
+      return { ...p, lat, lng };
+    });
     const columnas = [...new Set(filas.flatMap(f => Object.keys(f)))];
-    return { columnas, filas };
+    return { columnas, filas, ignorados: todos.length - puntos.length };
   }
   if (ext === 'xls') throw new Error('El formato .xls (Excel viejo) no se puede leer: abrilo en Excel y guardalo como .xlsx o .csv');
-  throw new Error('Formato no soportado. Usá CSV, Excel (.xlsx), KML o GeoJSON.');
+  throw new Error('Formato no soportado. Usá CSV, Excel (.xlsx), KML o KMZ (Google My Maps / Earth) o GeoJSON.');
 }
 
 export interface FilaProcesada {
@@ -177,4 +187,32 @@ export function procesar(tabla: Tabla, mapeo: Mapeo, sistema: Sistema, distritos
     };
     return { n: i + 1, dato, errores, avisos };
   });
+}
+
+/** Un KMZ es un ZIP con un .kml adentro (normalmente doc.kml) */
+async function kmlDeKmz(file: File): Promise<string> {
+  const { unzipSync, strFromU8 } = await import('fflate');
+  let archivos: Record<string, Uint8Array>;
+  try { archivos = unzipSync(new Uint8Array(await file.arrayBuffer())); }
+  catch { throw new Error('No se pudo abrir el KMZ: el archivo parece dañado'); }
+  const nombres = Object.keys(archivos).filter(n => n.toLowerCase().endsWith('.kml'));
+  const elegido = nombres.find(n => n.toLowerCase() === 'doc.kml') || nombres[0];
+  if (!elegido) throw new Error('El KMZ no contiene ningún archivo .kml');
+  return strFromU8(archivos[elegido]);
+}
+
+/** Objetos anidados (ej. Saved Places.json de Google Takeout) pasan a columnas "location.Address" */
+function aplanar(o: Record<string, unknown>, prefijo = ''): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(o)) {
+    const clave = prefijo ? `${prefijo}.${k}` : k;
+    if (v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date)) Object.assign(out, aplanar(v as Record<string, unknown>, clave));
+    else out[clave] = v;
+  }
+  return out;
+}
+
+function htmlATexto(html: string): string {
+  const doc = new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, '\n'), 'text/html');
+  return (doc.body.textContent || '').split('\n').map(l => l.trim()).filter(Boolean).join('. ');
 }

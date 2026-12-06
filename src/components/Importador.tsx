@@ -26,7 +26,7 @@ export function Importador({ onCerrar, onCambio }: { onCerrar: () => void; onCam
     setEstado('leyendo'); setResultado(null);
     try {
       const t = await leerArchivo(f);
-      if (!t.filas.length) throw new Error('El archivo no tiene filas');
+      if (!t.filas.length) throw new Error(t.ignorados ? 'El archivo no tiene puntos: solo líneas o áreas' : 'El archivo no tiene filas');
       setTabla(t); setArchivo(f.name); setMapeo(detectarMapeo(t.columnas));
     } catch (e) { toast((e as Error).message); setTabla(null); }
     finally { setEstado('idle'); }
@@ -75,12 +75,13 @@ export function Importador({ onCerrar, onCambio }: { onCerrar: () => void; onCam
         {resultado && <div className="aviso-ok">{resultado}</div>}
         <div className="card">
           <h3>1. Archivo</h3>
-          <p className="muted small">CSV, Excel (.xlsx), KML (Google Earth / My Maps) o GeoJSON. La primera fila tiene que tener los nombres de las columnas.</p>
+          <p className="muted small">CSV, Excel (.xlsx), KML o KMZ (Google My Maps o Google Earth) y GeoJSON. En CSV y Excel, la primera fila tiene que tener los nombres de las columnas.</p>
           <label className="btn pri filebtn">
             {estado === 'leyendo' ? 'Leyendo…' : archivo ? 'Elegir otro archivo' : 'Elegir archivo'}
-            <input type="file" accept=".csv,.txt,.xlsx,.kml,.geojson,.json" hidden onChange={e => { elegir(e.target.files?.[0]); e.target.value = ''; }} />
+            <input type="file" accept=".csv,.txt,.xlsx,.kml,.kmz,.geojson,.json" hidden onChange={e => { elegir(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
-          {archivo && tabla && <span className="muted small" style={{ marginLeft: 8 }}>{archivo}: {tabla.filas.length} filas</span>}
+          {archivo && tabla && <span className="muted small" style={{ marginLeft: 8 }}>{archivo}: {tabla.filas.length} puntos</span>}
+          {tabla?.ignorados ? <p className="muted small">{tabla.ignorados === 1 ? 'Se ignoró 1 elemento que no es un punto' : `Se ignoraron ${tabla.ignorados} elementos que no son puntos`} (líneas o áreas).</p> : null}
         </div>
 
         {tabla && (
