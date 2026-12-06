@@ -26,6 +26,18 @@ export interface Arbol {
   modificado_por: string | null;
 }
 
+/** Lo mínimo que necesita el mapa para dibujar un árbol */
+export type ArbolLigero = Pick<Arbol, 'id' | 'especie' | 'estado' | 'lat' | 'lng' | 'altura_m' | 'codigo_municipal'>;
+
+/** Grupo calculado en el servidor (zoom alejado): posición promedio y cantidad por estado */
+export interface Grupo { lat: number; lng: number; total: number; Bueno: number; Regular: number; Malo: number; Seco: number }
+
+export type Area =
+  | { modo: 'arboles'; total: number; items: ArbolLigero[] }
+  | { modo: 'grupos'; total: number; items: Grupo[] };
+
+export interface Caja { minLat: number; minLng: number; maxLat: number; maxLng: number }
+
 /** Campos que se cargan o editan desde la app o el importador */
 export type ArbolInput = Pick<Arbol,
   'especie' | 'estado' | 'distrito' | 'altura_m' | 'dap_cm' | 'fecha_plantacion' |
@@ -73,8 +85,12 @@ export interface Repo {
   recuperar(email: string): Promise<void>;
   logout(): Promise<void>;
   cambiarPassword(password: string): Promise<void>;
-  // Árboles
-  listar(): Promise<Arbol[]>;
+  // Árboles: el mapa pide solo la zona visible (con miles de árboles no se baja todo)
+  area(caja: Caja, zoom: number): Promise<Area>;
+  cercanos(lat: number, lng: number, limite?: number): Promise<ArbolLigero[]>;
+  /** Por ID de la app (A-0012 o 12) o por código municipal */
+  buscar(q: string): Promise<Arbol | null>;
+  totalActivos(): Promise<number>;
   obtener(id: string): Promise<Arbol | null>;
   crear(a: ArbolInput): Promise<Arbol>;
   actualizar(id: string, a: ArbolInput): Promise<Arbol>;

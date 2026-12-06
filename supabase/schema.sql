@@ -252,7 +252,7 @@ begin
       insert into arboles (id, codigo_municipal, especie, estado, distrito, altura_m, dap_cm, fecha_plantacion, direccion, observaciones,
                            riego, implantacion, dist_acequia_m, dist_linea_municipal_m, fecha_relevamiento, datos_extra, lat, lng)
       values (
-        coalesce(f->>'id', 'A-' || lpad(nextval('arboles_seq')::text, 4, '0')),
+        coalesce(f->>'id', nuevo_id_arbol()),
         nullif(f->>'codigo_municipal', ''),
         f->>'especie', coalesce(f->>'estado', 'Bueno'), f->>'distrito',
         (f->>'altura_m')::numeric, (f->>'dap_cm')::numeric, (f->>'fecha_plantacion')::date,
@@ -333,3 +333,106 @@ create policy fotos_obj_ver_publico on storage.objects for select to anon, authe
 -- Después de crear tu usuario desde la app (o en Authentication > Users),
 -- ejecutá esta línea con tu email para hacerte admin:
 -- update perfiles set rol = 'admin' where email = 'tu-email@guaymallen.gob.ar';
+-- ---------- Consultas por zona (para miles de árboles) ----------
+-- La app nunca baja todo: pide solo la zona visible. Con zoom alejado el servidor devuelve
+-- grupos ya calculados (cantidad por estado), así el celular recibe pocos cientos de elementos.
+create index if not exists arboles_activos_lat_lng_idx on arboles (lat, lng) where activo;
+
+create or replace function public.arboles_area(min_lat float8, min_lng float8, max_lat float8, max_lng float8, zoom int)
+returns jsonb language plpgsql stable security invoker set search_path = public, privado as $$
+declare
+  n int;
+  celda float8;
+begin
+  select count(*) into n from arboles
+   where activo and lat between min_lat and max_lat and lng between min_lng and max_lng;
+
+  -- de cerca o con pocos árboles: árboles sueltos (solo los campos que usa el mapa)
+  if zoom >= 17 or n <= 2000 then
+    return jsonb_build_object('modo', 'arboles', 'total', n, 'items', coalesce((
+      select jsonb_agg(jsonb_build_object('id', id, 'especie', especie, 'estado', estado, 'lat', lat, 'lng', lng,
+                                          'altura_m', altura_m, 'codigo_municipal', codigo_municipal))
+        from (select id, especie, estado, lat, lng, altura_m, codigo_municipal from arboles
+               where activo and lat between min_lat and max_lat and lng between min_lng and max_lng
+               limit 6000) t), '[]'::jsonb));
+  end if;
+
+  -- de lejos: grilla de ~60 px de pantalla; cada celda es un grupo con su cantidad por estado
+  celda := 60 * 360.0 / (256 * power(2, zoom));
+  return jsonb_build_object('modo', 'grupos', 'total', n, 'items', coalesce((
+    select jsonb_agg(jsonb_build_object('lat', g.lat, 'lng', g.lng, 'total', g.total,
+             'Bueno', g.bueno, 'Regular', g.regular, 'Malo', g.malo, 'Seco', g.seco))
+      from (select avg(lat) lat, avg(lng) lng, count(*) total,
+                   count(*) filter (where estado = 'Bueno') bueno, count(*) filter (where estado = 'Regular') regular,
+                   count(*) filter (where estado = 'Malo') malo, count(*) filter (where estado = 'Seco') seco
+              from arboles
+             where activo and lat between min_lat and max_lat and lng between min_lng and max_lng
+             group by floor(lat / celda), floor(lng / celda)) g), '[]'::jsonb));
+end $$;
+
+-- Árboles más cercanos a un punto (dentro de ~2 km), del más cercano al más lejano
+create or replace function public.arboles_cercanos(p_lat float8, p_lng float8, limite int default 8)
+returns jsonb language sql stable security invoker set search_path = public, privado as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'especie', especie, 'estado', estado, 'lat', lat, 'lng', lng,
+                                               'altura_m', altura_m, 'codigo_municipal', codigo_municipal)), '[]'::jsonb)
+    from (select id, especie, estado, lat, lng, altura_m, codigo_municipal from arboles
+           where activo and lat between p_lat - 0.02 and p_lat + 0.02 and lng between p_lng - 0.024 and p_lng + 0.024
+           order by power(lat - p_lat, 2) + power((lng - p_lng) * cos(radians(p_lat)), 2)
+           limit least(greatest(limite, 1), 50)) t
+$$;
+
+grant execute on function public.arboles_area(float8, float8, float8, float8, int) to anon, authenticated;
+grant execute on function public.arboles_cercanos(float8, float8, int) to anon, authenticated;
+
+-- Políticas: (select función()) se evalúa una vez por consulta y no una vez por fila (clave con 100.000+ filas)
+drop policy if exists arboles_ver on arboles;
+create policy arboles_ver on arboles for select to authenticated using ((select privado.puede_ver()));
+drop policy if exists arboles_alta on arboles;
+create policy arboles_alta on arboles for insert to authenticated with check ((select privado.puede_editar()));
+drop policy if exists arboles_modificar on arboles;
+create policy arboles_modificar on arboles for update to authenticated
+  using ((select privado.puede_editar())) with check ((select privado.puede_editar()));
+drop policy if exists historial_ver on arboles_historial;
+create policy historial_ver on arboles_historial for select to authenticated using ((select privado.puede_ver()));
+drop policy if exists fotos_ver on arboles_fotos;
+create policy fotos_ver on arboles_fotos for select to authenticated using ((select privado.puede_ver()));
+drop policy if exists fotos_alta on arboles_fotos;
+create policy fotos_alta on arboles_fotos for insert to authenticated with check ((select privado.puede_editar()));
+drop policy if exists fotos_borrar on arboles_fotos;
+create policy fotos_borrar on arboles_fotos for delete to authenticated using ((select privado.es_admin()));
+
+-- ---------- IDs sin recortar desde A-10000 ----------
+-- lpad recorta los textos más largos que el ancho pedido: lpad('10000', 4, '0') = '1000'.
+create or replace function public.nuevo_id_arbol() returns text
+language sql volatile security invoker set search_path = public as $$
+  select 'A-' || lpad(n::text, greatest(4, length(n::text)), '0') from (select nextval('arboles_seq') n) s
+$$;
+grant execute on function public.nuevo_id_arbol() to authenticated;
+revoke execute on function public.nuevo_id_arbol() from anon;
+alter table arboles alter column id set default public.nuevo_id_arbol();
+
+-- ---------- Políticas unificadas (una por rol) e índices de claves foráneas ----------
+drop policy if exists arboles_ver_publico on arboles;
+drop policy if exists arboles_ver on arboles;
+create policy arboles_ver_publico on arboles for select to anon using (activo);
+create policy arboles_ver on arboles for select to authenticated using (activo or (select privado.puede_ver()));
+
+drop policy if exists fotos_ver_publico on arboles_fotos;
+drop policy if exists fotos_ver on arboles_fotos;
+create policy fotos_ver_publico on arboles_fotos for select to anon
+  using (exists (select 1 from arboles a where a.id = arbol_id and a.activo));
+create policy fotos_ver on arboles_fotos for select to authenticated
+  using ((select privado.puede_ver()) or exists (select 1 from arboles a where a.id = arbol_id and a.activo));
+
+drop policy if exists perfiles_ver on perfiles;
+create policy perfiles_ver on perfiles for select to authenticated
+  using (id = (select auth.uid()) or (select privado.puede_ver()));
+drop policy if exists perfiles_editar on perfiles;
+create policy perfiles_editar on perfiles for update to authenticated
+  using (id = (select auth.uid()) or (select privado.es_admin()))
+  with check (id = (select auth.uid()) or (select privado.es_admin()));
+
+create index if not exists arboles_creado_por_idx on arboles (creado_por);
+create index if not exists arboles_modificado_por_idx on arboles (modificado_por);
+create index if not exists fotos_subida_por_idx on arboles_fotos (subida_por);
+create index if not exists historial_usuario_idx on arboles_historial (usuario);

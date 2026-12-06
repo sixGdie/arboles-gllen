@@ -1,5 +1,5 @@
 import { get as idbGet, set as idbSet, del as idbDel } from 'idb-keyval';
-import type { Arbol, Cambio, Estado, Foto, Historial, Perfil, Repo } from '../types';
+import type { Arbol, ArbolLigero, Cambio, Estado, Foto, Grupo, Historial, Perfil, Repo } from '../types';
 import { CENTRO } from '../config';
 
 /**
@@ -58,6 +58,9 @@ function diff(antes: Partial<Arbol>, despues: Partial<Arbol>) {
   return c;
 }
 
+const ligero = (a: Arbol): ArbolLigero =>
+  ({ id: a.id, especie: a.especie, estado: a.estado, lat: a.lat, lng: a.lng, altura_m: a.altura_m, codigo_municipal: a.codigo_municipal });
+
 export function crearDemoRepo(): Repo {
   const arboles = (): Arbol[] => {
     let a = leer<Arbol[] | null>(K.arboles, null);
@@ -78,7 +81,35 @@ export function crearDemoRepo(): Repo {
     onAuth(cb) { setTimeout(() => cb(YO), 0); return () => {}; },
     async login() {}, async registrar() {}, async recuperar() {}, async logout() {}, async cambiarPassword() {},
 
-    async listar() { return arboles(); },
+    async area(c, zoom) {
+      const dentro = arboles().filter(a => a.activo && a.lat >= c.minLat && a.lat <= c.maxLat && a.lng >= c.minLng && a.lng <= c.maxLng);
+      if (zoom >= 17 || dentro.length <= 2000) return { modo: 'arboles', total: dentro.length, items: dentro.slice(0, 6000).map(ligero) };
+      // misma grilla que el servidor (~60 px de pantalla por celda)
+      const celda = (60 * 360) / (256 * 2 ** Math.round(zoom));
+      const celdas = new Map<string, Grupo & { sLat: number; sLng: number }>();
+      for (const a of dentro) {
+        const k = Math.floor(a.lat / celda) + ':' + Math.floor(a.lng / celda);
+        let g = celdas.get(k);
+        if (!g) { g = { lat: 0, lng: 0, total: 0, Bueno: 0, Regular: 0, Malo: 0, Seco: 0, sLat: 0, sLng: 0 }; celdas.set(k, g); }
+        g.total++; g[a.estado]++; g.sLat += a.lat; g.sLng += a.lng;
+      }
+      const items = [...celdas.values()].map(({ sLat, sLng, ...g }) => ({ ...g, lat: sLat / g.total, lng: sLng / g.total }));
+      return { modo: 'grupos', total: dentro.length, items };
+    },
+    async cercanos(lat, lng, limite = 8) {
+      const k = Math.cos((lat * Math.PI) / 180);
+      return arboles()
+        .filter(a => a.activo && Math.abs(a.lat - lat) < 0.02 && Math.abs(a.lng - lng) < 0.024)
+        .map(a => ({ a, d: (a.lat - lat) ** 2 + ((a.lng - lng) * k) ** 2 }))
+        .sort((x, y) => x.d - y.d).slice(0, limite).map(x => ligero(x.a));
+    },
+    async buscar(q) {
+      const t = q.trim().toUpperCase();
+      const idApp = /^\d{1,6}$/.test(t) ? 'A-' + t.padStart(4, '0') : t;
+      const lista = arboles();
+      return lista.find(a => a.id.toUpperCase() === idApp) || lista.find(a => a.codigo_municipal?.toUpperCase() === t) || null;
+    },
+    async totalActivos() { return arboles().filter(a => a.activo).length; },
     async obtener(id) { return arboles().find(a => a.id === id) || null; },
     async crear(input, accion = 'alta') {
       const lista = arboles();

@@ -68,6 +68,14 @@ Menú → **Importar árboles**. Acepta CSV, Excel (.xlsx), KML o KMZ (Google My
 - **IDs:** si el archivo trae `A-0012` o `12`, se usa ese ID y, si ya existe, se actualiza. Los códigos de otro formato van a observaciones y se asigna un ID nuevo.
 - Antes de importar se ve una revisión fila por fila. Las filas con error se omiten y las que tienen avisos se importan.
 
+## Escala
+
+La app está pensada para todo el arbolado de Guaymallén (~130.000 árboles). El celular nunca baja todo:
+- El mapa pide solo la zona visible (`arboles_area`). Con zoom alejado, el servidor devuelve grupos ya calculados
+  (cantidad por estado); de cerca, árboles sueltos con los campos mínimos.
+- Los árboles cercanos (`arboles_cercanos`), la búsqueda y el total también se resuelven en la base.
+- Medido con 130.000 árboles en Supabase: cada consulta tarda menos de 0,1 s y devuelve como máximo ~45 KB.
+
 ## 4. Desarrollo
 
 ```bash

@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Arbol, ArbolInput, Foto, Historial, Perfil, Repo, ResultadoImport, Rol } from '../types';
+import type { Arbol, ArbolInput, ArbolLigero, Area, Foto, Historial, Perfil, Repo, ResultadoImport, Rol } from '../types';
 
 /** Traduce los errores más comunes de Supabase a algo entendible */
 export function traducir(e: unknown): Error {
@@ -75,15 +75,26 @@ export function crearSupabaseRepo(url: string, key: string): Repo {
       if (r.error) throw traducir(r.error);
     },
 
-    async listar() {
-      // Supabase devuelve como máximo 1000 filas por consulta: se pagina
-      const todos: Arbol[] = [];
-      for (let desde = 0; ; desde += 1000) {
-        const lote = ok(await sb.from('arboles').select('*').order('id').range(desde, desde + 999)) as Arbol[];
-        todos.push(...lote);
-        if (lote.length < 1000) break;
-      }
-      return todos;
+    async area(c, zoom) {
+      return ok(await sb.rpc('arboles_area', {
+        min_lat: c.minLat, min_lng: c.minLng, max_lat: c.maxLat, max_lng: c.maxLng, zoom: Math.round(zoom)
+      })) as Area;
+    },
+    async cercanos(lat, lng, limite = 8) {
+      return ok(await sb.rpc('arboles_cercanos', { p_lat: lat, p_lng: lng, limite })) as ArbolLigero[];
+    },
+    async buscar(q) {
+      const t = q.trim().toUpperCase();
+      if (!/^[A-Z0-9._-]+$/.test(t)) return null;
+      const idApp = /^\d{1,6}$/.test(t) ? 'A-' + t.padStart(4, '0') : t;
+      const porId = ok(await sb.from('arboles').select('*').eq('id', idApp).maybeSingle()) as Arbol | null;
+      if (porId) return porId;
+      return ok(await sb.from('arboles').select('*').eq('codigo_municipal', q.trim()).maybeSingle()) as Arbol | null;
+    },
+    async totalActivos() {
+      const r = await sb.from('arboles').select('id', { count: 'exact', head: true }).eq('activo', true);
+      if (r.error) throw traducir(r.error);
+      return r.count ?? 0;
     },
     async obtener(id) {
       return ok(await sb.from('arboles').select('*').eq('id', id).maybeSingle()) as Arbol | null;

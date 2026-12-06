@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Arbol } from '../types';
+import type { Arbol, ArbolLigero } from '../types';
 import { ESTADOS } from '../config';
 import { cardinal, dist, fmtDist, radioCandidatos, rumbo, type LatLng } from '../lib/geo';
 import { repo } from '../data';
@@ -12,7 +12,7 @@ const MAX = 6;
  * no se adivina cuál es: se listan con especie, estado, dirección y foto para elegir mirando.
  */
 export function Cercanos({ pos, precision, activos, onVer, onIr }: {
-  pos: LatLng; precision: number; activos: Arbol[];
+  pos: LatLng; precision: number; activos: ArbolLigero[];  // los más cercanos (los calcula el servidor)
   onVer: (id: string) => void;   // abrir la ficha
   onIr: (id: string) => void;    // llevar el mapa hasta el árbol
 }) {

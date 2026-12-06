@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Arbol, Perfil } from './types';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import type { ArbolLigero, Caja, Grupo, Perfil } from './types';
 import { repo } from './data';
 import { PRECISION_OK } from './config';
 import { enZona, fmtDist } from './lib/geo';
@@ -26,12 +26,16 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
   const { toast, dialogo } = useUi();
   const ruta = useRuta();
   const geo = useGeo();
-  const [arboles, setArboles] = useState<Arbol[]>([]);
-  const [cargado, setCargado] = useState(false);
+  // Solo la zona visible del mapa: con 100.000+ árboles no se baja todo
+  const [zona, setZona] = useState<{ arboles: ArbolLigero[]; grupos: Grupo[] }>({ arboles: [], grupos: [] });
+  const [total, setTotal] = useState<number | null>(null);
+  const [cercanos, setCercanos] = useState<ArbolLigero[]>([]);
+  const vista = useRef<{ caja: Caja; zoom: number } | null>(null);
+  const pedido = useRef(0);
   const [nombres, setNombres] = useState(new Map<string, string>());
   const [seguir, setSeguir] = useState(false);
   const [irA, setIrA] = useState<{ pos: [number, number]; n: number } | null>(null);
-  const [enfocar, setEnfocar] = useState<{ id: string; n: number } | null>(null);
+  const [enfocar, setEnfocar] = useState<{ id: string; lat: number; lng: number; n: number } | null>(null);
   const [menu, setMenu] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [elegir, setElegir] = useState<{ pos: [number, number] } | null>(null);
@@ -42,18 +46,45 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
   const editor = rol === 'editor' || rol === 'admin';
   const admin = rol === 'admin';
 
-  const recargar = useCallback(async () => {
-    try { setArboles(await repo.listar()); }
-    catch (e) { toast('Error cargando árboles: ' + (e as Error).message); }
-    finally { setCargado(true); }
+  const cargarZona = useCallback(async () => {
+    if (!vista.current) return;
+    const n = ++pedido.current;
+    try {
+      const r = await repo.area(vista.current.caja, vista.current.zoom);
+      if (n !== pedido.current) return; // llegó una respuesta vieja: se descarta
+      setZona(r.modo === 'arboles' ? { arboles: r.items, grupos: [] } : { arboles: [], grupos: r.items });
+    } catch (e) { toast('Error cargando árboles: ' + (e as Error).message); }
   }, [toast]);
+
+  const onVista = useCallback((caja: Caja, zoom: number) => {
+    vista.current = { caja, zoom };
+    cargarZona();
+  }, [cargarZona]);
+
+  const ultimaPos = useRef<{ pos: [number, number]; t: number } | null>(null);
+  const cargarCercanos = useCallback(async (pos: [number, number], forzar = false) => {
+    const u = ultimaPos.current;
+    // solo si te moviste unos metros o pasaron 20 s (el GPS se actualiza cada segundo)
+    if (!forzar && u && Math.abs(u.pos[0] - pos[0]) < 0.00003 && Math.abs(u.pos[1] - pos[1]) < 0.00004 && Date.now() - u.t < 20000) return;
+    ultimaPos.current = { pos, t: Date.now() };
+    try { setCercanos(await repo.cercanos(pos[0], pos[1], 8)); } catch { /* sin conexión: se mantiene la lista anterior */ }
+  }, []);
+
+  const posRef = useRef(geo.pos);
+  posRef.current = geo.pos;
+  const recargar = useCallback(async () => {
+    cargarZona();
+    repo.totalActivos().then(setTotal).catch(() => {});
+    if (posRef.current) cargarCercanos(posRef.current, true);
+  }, [cargarZona, cargarCercanos]);
 
   // al entrar o salir cambia lo que se puede ver: se recarga
   useEffect(() => {
-    recargar();
+    cargarZona();
+    repo.totalActivos().then(setTotal).catch(() => {});
     if (aprobado) repo.perfiles().then(ps => setNombres(new Map(ps.map(p => [p.id, p.nombre || p.email || '—'])))).catch(() => {});
     else setNombres(new Map());
-  }, [recargar, aprobado, perfil?.id]);
+  }, [cargarZona, aprobado, perfil?.id]);
 
   // después de iniciar sesión, volver al mapa
   useEffect(() => { if (perfil && ruta === '/ingresar') ir('/'); }, [perfil, ruta]);
@@ -64,8 +95,6 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
     document.addEventListener('visibilitychange', f);
     return () => document.removeEventListener('visibilitychange', f);
   }, [recargar]);
-
-  const activos = useMemo(() => arboles.filter(a => a.activo), [arboles]);
 
   // Ruta actual
   const fichaId = ruta.startsWith('/arbol/') ? ruta.slice(7) : null;
@@ -79,6 +108,7 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
 
   // Árboles cercanos: solo con buena precisión y dentro de Guaymallén
   const gpsUtil = !!(geo.pos && geo.precision !== null && geo.precision <= PRECISION_OK && enZona(geo.pos[0], geo.pos[1]));
+  useEffect(() => { if (gpsUtil && geo.pos) cargarCercanos(geo.pos); }, [gpsUtil, geo.pos, cargarCercanos]);
 
   const onElegir = useCallback((desde: [number, number] | null) => new Promise<[number, number] | null>(res => {
     resolverElegir.current = res;
@@ -91,18 +121,18 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
     setElegir(null);
   };
 
-  function buscar(e: React.FormEvent) {
+  async function buscar(e: React.FormEvent) {
     e.preventDefault();
-    const q = busqueda.trim().toUpperCase();
+    const q = busqueda.trim();
     if (!q) return;
     // Acepta el ID de la app (A-0012 o 12) o el código municipal (ej. 1030053969)
-    const idApp = /^\d{1,6}$/.test(q) ? 'A-' + q.padStart(4, '0') : q;
-    const a = arboles.find(x => x.id.toUpperCase() === idApp)
-      || arboles.find(x => x.codigo_municipal?.toUpperCase() === q);
-    if (!a) return toast(`No encontré ningún árbol con el número ${busqueda.trim()}`);
+    let a;
+    try { a = await repo.buscar(q); } catch (err) { return toast((err as Error).message); }
+    if (!a) return toast(`No encontré ningún árbol con el número ${q}`);
     (document.activeElement as HTMLElement)?.blur();
     if (!a.activo) return ir('/arbol/' + a.id);
-    setEnfocar({ id: a.id, n: Date.now() });
+    setSeguir(false);
+    setEnfocar({ id: a.id, lat: a.lat, lng: a.lng, n: Date.now() });
   }
 
   function centrarEnMi() {
@@ -124,7 +154,7 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
     <div className="app">
       <header className="top">
         <h1 className="marca"><span className="marca-hoja" aria-hidden="true" />Arbolado</h1>
-        <span className="count" title="Árboles en el mapa">{cargado ? activos.length : '…'}{repo.modo === 'demo' ? ' (demo)' : ''}</span>
+        <span className="count" title="Árboles en el mapa">{total === null ? '…' : total.toLocaleString('es-AR')}{repo.modo === 'demo' ? ' (demo)' : ''}</span>
         <form className="buscar" onSubmit={buscar}>
           <input type="search" inputMode="search" placeholder="Número o código municipal" value={busqueda} onChange={e => setBusqueda(e.target.value)} aria-label="Buscar árbol por ID" />
         </form>
@@ -144,7 +174,7 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
         <div className="banner">Tu cuenta espera la aprobación de un administrador. Mientras tanto podés ver el mapa y las fichas.</div>
       )}
 
-      <Mapa arboles={arboles} geo={geo} seguir={seguir} onArrastre={() => setSeguir(false)}
+      <Mapa arboles={zona.arboles} grupos={zona.grupos} onVista={onVista} geo={geo} seguir={seguir} onArrastre={() => setSeguir(false)}
         onVer={id => ir('/arbol/' + id)} enfocar={enfocar} irA={irA}
         elegir={elegir ? { pos: elegir.pos, onMover: p => setElegir({ pos: p }) } : null} />
 
@@ -152,16 +182,22 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
         <>
           <button className={'fab locate' + (seguir ? ' on' : '')} onClick={centrarEnMi} aria-label="Centrar en mi ubicación" aria-pressed={seguir}>{Icono.mira}</button>
           {editor && <button className="fab nuevo" onClick={() => ir('/nuevo')}>{Icono.mas}Nuevo árbol</button>}
-          {gpsUtil && activos.length ? (
-            <Cercanos pos={geo.pos!} precision={geo.precision!} activos={activos} onVer={id => ir('/arbol/' + id)}
-              onIr={id => { setSeguir(false); setEnfocar({ id, n: Date.now() }); }} />
+          {gpsUtil && cercanos.length ? (
+            <Cercanos pos={geo.pos!} precision={geo.precision!} activos={cercanos} onVer={id => ir('/arbol/' + id)}
+              onIr={id => {
+                const a = cercanos.find(x => x.id === id);
+                if (!a) return;
+                setSeguir(false);
+                setEnfocar({ id, lat: a.lat, lng: a.lng, n: Date.now() });
+              }} />
           ) : (
           <div className="barra">
               <div className="grow small">
                 {geo.error ? <>Sin ubicación: {geo.error}</>
                   : !geo.pos ? <>Buscando tu ubicación…</>
                   : !enZona(geo.pos[0], geo.pos[1]) ? <>Tu ubicación aparece fuera de Guaymallén (±{fmtDist(geo.precision!)}). Desde una PC es normal: la ubicación se estima por la red.</>
-                  : !activos.length ? <>Todavía no hay árboles cargados.</>
+                  : total === 0 ? <>Todavía no hay árboles cargados.</>
+                  : gpsUtil ? <>No hay árboles a menos de 2 km.</>
                   : <>Precisión baja: ±{fmtDist(geo.precision!)}. Esperá unos segundos al aire libre con el GPS activado.</>}
               </div>
           </div>
