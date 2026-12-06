@@ -6,8 +6,10 @@ import { DESTINOS, detectarMapeo, leerArchivo, procesar, type Destino, type Mape
 import { Icono, useUi } from './Ui';
 
 const NOMBRES: Record<Destino, string> = {
-  id: 'ID (opcional)', especie: 'Especie', estado: 'Estado', distrito: 'Distrito', altura_m: 'Altura (m)',
+  id: 'ID de la app (opcional)', codigo_municipal: 'Código municipal', especie: 'Especie', estado: 'Estado', distrito: 'Distrito', altura_m: 'Altura (m)',
   dap_cm: 'DAP (cm)', fecha_plantacion: 'Fecha plantación', direccion: 'Dirección', observaciones: 'Observaciones',
+  riego: 'Riego', implantacion: 'Implantación', dist_acequia_m: 'Distancia a la acequia (m)',
+  dist_linea_municipal_m: 'Distancia a la línea municipal (m)', fecha_relevamiento: 'Fecha de relevamiento',
   lat: 'Latitud / Y / Norte *', lng: 'Longitud / X / Este *'
 };
 
@@ -36,7 +38,8 @@ export function Importador({ onCerrar, onCambio }: { onCerrar: () => void; onCam
   const validas = filas.filter(f => f.dato);
   const conError = filas.length - validas.length;
   const conAviso = filas.filter(f => f.dato && f.avisos.length).length;
-  const actualiza = validas.filter(f => f.dato!.id).length;
+  const actualiza = validas.filter(f => f.dato!.id || f.dato!.codigo_municipal).length;
+  const combinadas = tabla ? tabla.filas.length - filas.length : 0;
   const sistemaDetectado = useMemo(() => {
     if (!tabla || !mapeo.lat || !mapeo.lng) return '';
     const raw = tabla.filas.find(f => f[mapeo.lat!] !== '' && f[mapeo.lat!] != null);
@@ -48,7 +51,7 @@ export function Importador({ onCerrar, onCambio }: { onCerrar: () => void; onCam
   async function importar() {
     const ok = await dialogo({
       titulo: `Importar ${validas.length} árboles`,
-      texto: `${validas.length - actualiza} nuevos${actualiza ? `, ${actualiza} con ID (si ya existen se actualizan)` : ''}.` +
+      texto: `${validas.length - actualiza} sin código${actualiza ? ` y ${actualiza} con ID o código municipal (si ya existen en el mapa se actualizan, no se duplican)` : ''}.` +
         (conError ? ` ${conError} filas con error no se importan.` : ''),
       ok: 'Importar'
     });
@@ -122,15 +125,16 @@ export function Importador({ onCerrar, onCambio }: { onCerrar: () => void; onCam
                   <span className="ok">{validas.length} se importan</span>
                   {conAviso > 0 && <span className="warn">{conAviso} con avisos</span>}
                   {conError > 0 && <span className="err">{conError} con errores (se omiten)</span>}
+                  {combinadas > 0 && <span className="muted">{combinadas} filas repetidas combinadas</span>}
                 </p>
                 <div className="scroll">
                   <table className="tabla">
-                    <thead><tr><th>Fila</th><th>ID</th><th>Especie</th><th>Estado</th><th>Lat</th><th>Lng</th><th>Observaciones</th></tr></thead>
+                    <thead><tr><th>Fila</th><th>ID / código</th><th>Especie</th><th>Estado</th><th>Lat</th><th>Lng</th><th>Observaciones</th></tr></thead>
                     <tbody>
                       {vista.map(f => (
                         <tr key={f.n} className={f.errores.length ? 'err' : f.avisos.length ? 'warn' : ''}>
                           <td>{f.n}</td>
-                          <td>{f.dato?.id || 'nuevo'}</td>
+                          <td>{f.dato?.id || f.dato?.codigo_municipal || 'nuevo'}</td>
                           <td>{f.dato?.especie}</td>
                           <td>{f.dato?.estado}</td>
                           <td className="num">{f.dato?.lat.toFixed(6)}</td>

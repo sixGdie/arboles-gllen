@@ -9,26 +9,53 @@ import type { Geo } from '../hooks';
 import { Icono, useUi } from './Ui';
 import { Estado as EstadoChip, Placa } from './Placa';
 
-type Form = Record<'especie' | 'estado' | 'distrito' | 'altura_m' | 'dap_cm' | 'fecha_plantacion' | 'direccion' | 'observaciones' | 'lat' | 'lng', string>;
+const CAMPOS_FORM = ['codigo_municipal', 'especie', 'estado', 'distrito', 'altura_m', 'dap_cm', 'fecha_plantacion', 'direccion', 'observaciones',
+  'riego', 'implantacion', 'dist_acequia_m', 'dist_linea_municipal_m', 'fecha_relevamiento', 'lat', 'lng'] as const;
+type Form = Record<typeof CAMPOS_FORM[number], string>;
 
-const vacio: Form = { especie: '', estado: 'Bueno', distrito: 'Villa Nueva', altura_m: '', dap_cm: '', fecha_plantacion: '', direccion: '', observaciones: '', lat: '', lng: '' };
+const vacio: Form = {
+  codigo_municipal: '', especie: '', estado: 'Bueno', distrito: 'Villa Nueva', altura_m: '', dap_cm: '', fecha_plantacion: '', direccion: '',
+  observaciones: '', riego: '', implantacion: '', dist_acequia_m: '', dist_linea_municipal_m: '', fecha_relevamiento: '', lat: '', lng: ''
+};
 
-const aForm = (a: Arbol): Form => ({
-  especie: a.especie, estado: a.estado, distrito: a.distrito || '', altura_m: a.altura_m?.toString() ?? '',
-  dap_cm: a.dap_cm?.toString() ?? '', fecha_plantacion: a.fecha_plantacion || '', direccion: a.direccion || '',
-  observaciones: a.observaciones || '', lat: String(a.lat), lng: String(a.lng)
-});
+const aForm = (a: Arbol): Form => Object.fromEntries(CAMPOS_FORM.map(k => [k, a[k] === null || a[k] === undefined ? '' : String(a[k])])) as Form;
 
 const nOrNull = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
 const tOrNull = (s: string) => s.trim() || null;
 
 function aInput(f: Form): ArbolInput {
   return {
+    codigo_municipal: tOrNull(f.codigo_municipal),
     especie: f.especie.trim(), estado: f.estado as Estado, distrito: tOrNull(f.distrito),
     altura_m: nOrNull(f.altura_m), dap_cm: nOrNull(f.dap_cm), fecha_plantacion: tOrNull(f.fecha_plantacion),
     direccion: tOrNull(f.direccion), observaciones: tOrNull(f.observaciones),
+    riego: tOrNull(f.riego), implantacion: tOrNull(f.implantacion),
+    dist_acequia_m: nOrNull(f.dist_acequia_m), dist_linea_municipal_m: nOrNull(f.dist_linea_municipal_m),
+    fecha_relevamiento: tOrNull(f.fecha_relevamiento),
     lat: Number(f.lat.replace(',', '.')), lng: Number(f.lng.replace(',', '.'))
   };
+}
+
+const RIEGO = ['Acequia', 'Sin acequia'];
+const IMPLANTACION = ['Vereda', 'Fondo de acequia', 'No se observa'];
+
+/** Otros datos traídos del archivo importado (columnas sin campo propio) */
+function OtrosDatos({ datos }: { datos: Record<string, string> | null }) {
+  const filas = Object.entries(datos || {}).filter(([, v]) => v !== '' && v !== null);
+  if (!filas.length) return null;
+  return (
+    <section className="seccion">
+      <h3>Otros datos del relevamiento</h3>
+      <dl className="datos">
+        {filas.map(([k, v]) => (
+          <div key={k} className={String(v).length > 28 ? 'ancha' : ''}>
+            <dt>{k.replace(/_/g, ' ')}</dt>
+            <dd>{/^https:\/\//.test(String(v)) ? <a href={String(v)} target="_blank" rel="noreferrer">Abrir enlace</a> : String(v)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
 }
 
 interface Pendiente { blob: Blob; url: string; fecha: string | null }
@@ -245,6 +272,7 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
                 <Placa id={arbol.id} tam="grande" />
                 <div className="hero-texto">
                   <h1 className="especie">{arbol.especie}</h1>
+                  {arbol.codigo_municipal && <p className="codigo-mun">Código municipal {arbol.codigo_municipal}</p>}
                   <div className="hero-linea">
                     <EstadoChip estado={arbol.estado} />
                     {distanciaAVos && <span className="a-vos">a {distanciaAVos} de vos</span>}
@@ -268,10 +296,20 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
                   <div><dt>Diámetro del tronco</dt><dd>{arbol.dap_cm != null ? `${arbol.dap_cm} cm` : '—'}</dd></div>
                   <div><dt>Distrito</dt><dd>{arbol.distrito || '—'}</dd></div>
                   <div><dt>Plantado</dt><dd>{fecha(arbol.fecha_plantacion) || '—'}</dd></div>
+                  {(arbol.riego || arbol.implantacion) && <>
+                    <div><dt>Riego</dt><dd>{arbol.riego || '—'}</dd></div>
+                    <div><dt>Implantado en</dt><dd>{arbol.implantacion || '—'}</dd></div>
+                  </>}
+                  {(arbol.dist_acequia_m != null || arbol.dist_linea_municipal_m != null) && <>
+                    <div><dt>Distancia a la acequia</dt><dd>{arbol.dist_acequia_m != null ? `${arbol.dist_acequia_m} m` : '—'}</dd></div>
+                    <div><dt>Distancia a la línea municipal</dt><dd>{arbol.dist_linea_municipal_m != null ? `${arbol.dist_linea_municipal_m} m` : '—'}</dd></div>
+                  </>}
+                  {arbol.fecha_relevamiento && <div className="ancha"><dt>Relevado</dt><dd>{fecha(arbol.fecha_relevamiento)}</dd></div>}
                   <div className="ancha"><dt>Dirección</dt><dd>{arbol.direccion || '—'}</dd></div>
                   {arbol.observaciones && <div className="ancha"><dt>Observaciones</dt><dd>{arbol.observaciones}</dd></div>}
                 </dl>
                 {seccionFotos}
+                <OtrosDatos datos={arbol.datos_extra} />
                 <section className="seccion">
                   <h3>Ubicación</h3>
                   <p className="coords">{arbol.lat.toFixed(6)}, {arbol.lng.toFixed(6)}</p>
@@ -285,6 +323,7 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
                   <h3>Datos</h3>
                   <div className="grid">
                     <div className="full">{campo('especie', 'Especie *', { list: 'especies' })}</div>
+                    <div className="full">{campo('codigo_municipal', 'Código municipal', { inputMode: 'numeric' })}</div>
                     <div>
                       <label htmlFor="f_estado">Estado</label>
                       <select id="f_estado" className="f" value={form.estado} disabled={ro} onChange={e => set('estado', e.target.value)}>
@@ -302,6 +341,23 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
                     {campo('dap_cm', 'Diámetro del tronco (cm)', { inputMode: 'decimal' })}
                     <div className="full">{campo('fecha_plantacion', 'Fecha de plantación', { type: 'date' })}</div>
                     <div className="full">{campo('direccion', 'Dirección o referencia')}</div>
+                    <div>
+                      <label htmlFor="f_riego">Riego</label>
+                      <select id="f_riego" className="f" value={form.riego} disabled={ro} onChange={e => set('riego', e.target.value)}>
+                        <option value="">—</option>
+                        {[...new Set([...RIEGO, form.riego].filter(Boolean))].map(o => <option key={o}>{o}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="f_implantacion">Implantado en</label>
+                      <select id="f_implantacion" className="f" value={form.implantacion} disabled={ro} onChange={e => set('implantacion', e.target.value)}>
+                        <option value="">—</option>
+                        {[...new Set([...IMPLANTACION, form.implantacion].filter(Boolean))].map(o => <option key={o}>{o}</option>)}
+                      </select>
+                    </div>
+                    {campo('dist_acequia_m', 'Distancia a la acequia (m)', { inputMode: 'decimal' })}
+                    {campo('dist_linea_municipal_m', 'Distancia a la línea municipal (m)', { inputMode: 'decimal' })}
+                    <div className="full">{campo('fecha_relevamiento', 'Fecha de relevamiento', { type: 'date' })}</div>
                     <div className="full">
                       <label htmlFor="f_obs">Observaciones</label>
                       <textarea id="f_obs" className="f" value={form.observaciones} readOnly={ro} onChange={e => set('observaciones', e.target.value)} />
@@ -338,6 +394,7 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
                 </section>
 
                 {nuevo && seccionFotos}
+                {arbol && <OtrosDatos datos={arbol.datos_extra} />}
 
                 {editor && (arbol?.activo ?? true) && (
                   <div className="acciones">

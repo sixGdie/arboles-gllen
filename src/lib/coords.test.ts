@@ -65,25 +65,69 @@ describe('importador', () => {
   const r = procesar(tabla, m, 'auto', DISTRITOS);
 
   it('detecta columnas por nombre', () => {
-    expect(m).toMatchObject({ id: 'Código', especie: 'Especie', estado: 'Estado', lat: 'Latitud', lng: 'Longitud', distrito: 'Distrito', fecha_plantacion: 'Plantación' });
+    expect(m).toMatchObject({ codigo_municipal: 'Código', especie: 'Especie', estado: 'Estado', lat: 'Latitud', lng: 'Longitud', distrito: 'Distrito', fecha_plantacion: 'Plantación' });
   });
   it('fila normal', () => {
     expect(r[0].errores).toEqual([]);
-    expect(r[0].dato).toMatchObject({ id: 'A-0012', estado: 'Malo', distrito: 'Villa Nueva', fecha_plantacion: '1998-03-15', lat: -32.9001 });
+    expect(r[0].dato).toMatchObject({ codigo_municipal: '12', estado: 'Malo', distrito: 'Villa Nueva', fecha_plantacion: '1998-03-15', lat: -32.9001 });
   });
-  it('código externo, sin especie, estado y distrito desconocidos', () => {
+  it('código con letras: va a código municipal; sin especie; estado y distrito desconocidos', () => {
     expect(r[1].dato!.id).toBeUndefined();
-    expect(r[1].dato!.observaciones).toContain('GM-77');
+    expect(r[1].dato!.codigo_municipal).toBe('GM-77');
     expect(r[1].dato!.especie).toBe('Sin identificar');
-    expect(r[1].avisos.length).toBe(4);
+    expect(r[1].avisos.length).toBe(2); // estado y distrito desconocidos
   });
-  it('ID repetido y coordenada faltante son errores', () => {
-    expect(r[2].dato).toBeNull();
-    expect(r[3].dato).toBeNull();
+  it('código repetido se combina; coordenada faltante es error', () => {
+    expect(r.length).toBe(4);               // la fila 3 (código 12 repetido) se combinó con la 1
+    expect(r[0].combinadas).toBe(2);
+    expect(r[2].dato).toBeNull();           // Tipa sin latitud
   });
   it('fuera de Guaymallén es aviso, no error', () => {
-    expect(r[4].dato).not.toBeNull();
-    expect(r[4].avisos.join()).toContain('fuera de Guaymallén');
-    expect(r[4].dato!.fecha_plantacion).toBe('1990-01-01');
+    expect(r[3].dato).not.toBeNull();
+    expect(r[3].avisos.join()).toContain('fuera de Guaymallén');
+    expect(r[3].dato!.fecha_plantacion).toBe('1990-01-01');
+  });
+});
+
+describe('inventario municipal (estructura del KMZ de My Maps con dos capas)', () => {
+  // capa 1: datos completos; capa 2: mismos árboles con otro nombre de columna y un link
+  const tabla = {
+    columnas: ['name', 'X', 'Y', 'Id Sitio', 'Taxonomía', 'Estado', 'Coord_X', 'Coord_Y', 'Distancia Acequia', 'Distancia Línea Municipal',
+      'Altura Total', 'Altura Implante', 'Poda', 'Tecnología de Riego', 'Fecha Alta', 'Distancia Fin Tramo Der.', 'Link_App', 'lat', 'lng'],
+    filas: [
+      { name: '1.030053969E9', X: '-68.8023427256242', Y: '-32.8649061468063', 'Id Sitio': '1.030053969E9', 'Taxonomía': 'Sin Especificar', Estado: 'MUERTO',
+        Coord_X: '2518499.82181289', Coord_Y: '6364182.71798006', 'Distancia Acequia': '1.31', 'Distancia Línea Municipal': '7.24', 'Altura Total': '20.8',
+        'Altura Implante': 'VEREDA', Poda: '', 'Tecnología de Riego': 'SIN ACEQUIA', 'Fecha Alta': '23/09/2021', 'Distancia Fin Tramo Der.': '1,065.31',
+        lat: -32.8649061468063, lng: -68.8023427256242 },
+      { name: '1.04000012E9', 'Id Sitio': '1.04000012E9', 'Taxonomía': 'acer - arce', Estado: 'MUERTO', 'Altura Total': '0.0', 'Altura Implante': 'FONDO DE ACEQUIA',
+        'Tecnología de Riego': 'ACEQUIA', lat: -32.92, lng: -68.73 },
+      // capa 2 (en el archivo la columna se llama "Id_Sitio"; leerArchivo ya la unifica con "Id Sitio")
+      { name: '1.030053969E9', X: '-68.8023427256242', Y: '-32.8649061468063', 'Id Sitio': '1.030053969E9', 'Taxonomía': 'Sin Especificar',
+        Link_App: 'https://script.google.com/macros/s/abc/exec?id=1', lat: -32.8649061468063, lng: -68.8023427256242 }
+    ]
+  };
+  const m = detectarMapeo(tabla.columnas);
+  const r = procesar(tabla, m, 'auto', DISTRITOS);
+
+  it('detecta las columnas del inventario', () => {
+    expect(m).toMatchObject({
+      codigo_municipal: 'Id Sitio', especie: 'Taxonomía', estado: 'Estado', altura_m: 'Altura Total', riego: 'Tecnología de Riego',
+      implantacion: 'Altura Implante', dist_acequia_m: 'Distancia Acequia', dist_linea_municipal_m: 'Distancia Línea Municipal',
+      fecha_relevamiento: 'Fecha Alta', lat: 'lat', lng: 'lng'
+    });
+  });
+  it('combina las dos capas en un solo árbol, sin perder el estado ni el link', () => {
+    expect(r.length).toBe(2);
+    const d = r[0].dato!;
+    expect(d.codigo_municipal).toBe('1030053969');
+    expect(d.estado).toBe('Seco');
+    expect(d.especie).toBe('Sin identificar');
+    expect(d.datos_extra).toMatchObject({ Link_App: 'https://script.google.com/macros/s/abc/exec?id=1', 'Distancia Fin Tramo Der.': '1,065.31' });
+    expect(d.datos_extra).not.toHaveProperty('Coord_X');
+    expect(r[0].combinadas).toBe(2);
+  });
+  it('limpia valores: mayúsculas, altura 0, fechas, especie', () => {
+    expect(r[0].dato).toMatchObject({ riego: 'Sin acequia', implantacion: 'Vereda', altura_m: 20.8, dist_acequia_m: 1.31, fecha_relevamiento: '2021-09-23' });
+    expect(r[1].dato).toMatchObject({ codigo_municipal: '1040000120', especie: 'Acer - arce', altura_m: null, implantacion: 'Fondo de acequia', riego: 'Acequia' });
   });
 });

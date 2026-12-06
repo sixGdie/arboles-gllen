@@ -1,5 +1,5 @@
 import { get as idbGet, set as idbSet, del as idbDel } from 'idb-keyval';
-import type { Arbol, ArbolInput, Cambio, Estado, Foto, Historial, Perfil, Repo } from '../types';
+import type { Arbol, Cambio, Estado, Foto, Historial, Perfil, Repo } from '../types';
 import { CENTRO } from '../config';
 
 /**
@@ -38,12 +38,15 @@ function semilla(): Arbol[] {
     lng: +(CENTRO[1] + (rnd() - 0.5) * 0.014).toFixed(6),
     activo: true,
     motivo_baja: null,
+    codigo_municipal: null, riego: 'Acequia', implantacion: 'Vereda', dist_acequia_m: null,
+    dist_linea_municipal_m: null, fecha_relevamiento: null, datos_extra: null,
     modificado_en: ahora,
     modificado_por: null
   }));
 }
 
-const CAMPOS_DIFF = ['especie', 'estado', 'distrito', 'altura_m', 'dap_cm', 'fecha_plantacion', 'direccion', 'observaciones', 'lat', 'lng', 'activo', 'motivo_baja'] as const;
+const CAMPOS_DIFF = ['codigo_municipal', 'especie', 'estado', 'distrito', 'altura_m', 'dap_cm', 'fecha_plantacion', 'direccion', 'observaciones',
+  'riego', 'implantacion', 'dist_acequia_m', 'dist_linea_municipal_m', 'fecha_relevamiento', 'lat', 'lng', 'activo', 'motivo_baja'] as const;
 
 function diff(antes: Partial<Arbol>, despues: Partial<Arbol>) {
   const c: Record<string, Cambio> = {};
@@ -81,7 +84,11 @@ export function crearDemoRepo(): Repo {
       const lista = arboles();
       const { id: idPedido, ...datos } = input;
       const id = idPedido && !lista.some(a => a.id === idPedido) ? idPedido : sigId(lista);
-      const a: Arbol = { ...datos, id, activo: true, motivo_baja: null, modificado_en: new Date().toISOString(), modificado_por: YO.id };
+      const a: Arbol = {
+        codigo_municipal: null, riego: null, implantacion: null, dist_acequia_m: null, dist_linea_municipal_m: null,
+        fecha_relevamiento: null, datos_extra: null,
+        ...datos, id, activo: true, motivo_baja: null, modificado_en: new Date().toISOString(), modificado_por: YO.id
+      } as Arbol;
       lista.push(a);
       guardar(K.arboles, lista);
       log(id, accion, null);
@@ -112,16 +119,32 @@ export function crearDemoRepo(): Repo {
       return hist().filter(h => h.arbol_id === id).sort((a, b) => b.fecha.localeCompare(a.fecha));
     },
     async importar(filas) {
+      // en lote: se lee y se guarda una sola vez (con miles de filas, de a una sería muy lento)
+      const lista = arboles();
+      const h = hist();
+      const ahora = new Date().toISOString();
       let nuevos = 0, actualizados = 0;
       for (const f of filas) {
-        if (f.id && arboles().some(a => a.id === f.id)) {
-          await (repo.actualizar as (id: string, a: ArbolInput, acc: string) => Promise<Arbol>)(f.id, f, 'importación');
+        const i = lista.findIndex(a => (f.id && a.id === f.id) || (f.codigo_municipal && a.codigo_municipal === f.codigo_municipal));
+        const { id: _x, ...datos } = f;
+        if (i >= 0) {
+          const c = diff(lista[i], datos);
+          lista[i] = { ...lista[i], ...datos, datos_extra: { ...(lista[i].datos_extra || {}), ...(datos.datos_extra || {}) }, modificado_en: ahora, modificado_por: YO.id } as Arbol;
+          if (Object.keys(c).length) h.push({ id: Math.random(), arbol_id: lista[i].id, accion: 'importación', cambios: c, usuario: YO.id, fecha: ahora });
           actualizados++;
         } else {
-          await (repo.crear as (a: ArbolInput, acc: string) => Promise<Arbol>)(f, 'importación');
+          const id = f.id && !lista.some(a => a.id === f.id) ? f.id : sigId(lista);
+          lista.push({
+            codigo_municipal: null, riego: null, implantacion: null, dist_acequia_m: null, dist_linea_municipal_m: null,
+            fecha_relevamiento: null, datos_extra: null,
+            ...datos, id, activo: true, motivo_baja: null, modificado_en: ahora, modificado_por: YO.id
+          } as Arbol);
+          h.push({ id: Math.random(), arbol_id: id, accion: 'importación', cambios: null, usuario: YO.id, fecha: ahora });
           nuevos++;
         }
       }
+      guardar(K.arboles, lista);
+      guardar(K.hist, h);
       return { nuevos, actualizados };
     },
 

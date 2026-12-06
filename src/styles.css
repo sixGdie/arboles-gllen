@@ -156,6 +156,7 @@ textarea.f { height: 100px; padding: 12px; resize: vertical; }
 .especie { margin: 0 0 8px; font: 600 30px/1.1 var(--f-texto); letter-spacing: -.01em; text-wrap: balance; }
 .hero-linea { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .a-vos { font-weight: 600; color: var(--acequia); }
+.codigo-mun { margin: -4px 0 8px; font: 600 16px/1.2 var(--f-cond); letter-spacing: .02em; color: var(--tinta-2); }
 
 /* Ficha técnica (solo lectura) */
 .datos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; margin: 0 0 8px;

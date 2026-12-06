@@ -93,11 +93,13 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
 
   function buscar(e: React.FormEvent) {
     e.preventDefault();
-    let q = busqueda.trim().toUpperCase();
+    const q = busqueda.trim().toUpperCase();
     if (!q) return;
-    if (/^\d+$/.test(q)) q = 'A-' + q.padStart(4, '0');
-    const a = arboles.find(x => x.id.toUpperCase() === q);
-    if (!a) return toast('No encontré ' + q);
+    // Acepta el ID de la app (A-0012 o 12) o el código municipal (ej. 1030053969)
+    const idApp = /^\d{1,6}$/.test(q) ? 'A-' + q.padStart(4, '0') : q;
+    const a = arboles.find(x => x.id.toUpperCase() === idApp)
+      || arboles.find(x => x.codigo_municipal?.toUpperCase() === q);
+    if (!a) return toast(`No encontré ningún árbol con el número ${busqueda.trim()}`);
     (document.activeElement as HTMLElement)?.blur();
     if (!a.activo) return ir('/arbol/' + a.id);
     setEnfocar({ id: a.id, n: Date.now() });
@@ -124,7 +126,7 @@ function Principal({ perfil }: { perfil: Perfil | null }) {
         <h1 className="marca"><span className="marca-hoja" aria-hidden="true" />Arbolado</h1>
         <span className="count" title="Árboles en el mapa">{cargado ? activos.length : '…'}{repo.modo === 'demo' ? ' (demo)' : ''}</span>
         <form className="buscar" onSubmit={buscar}>
-          <input type="search" inputMode="search" placeholder="Buscar árbol por número" value={busqueda} onChange={e => setBusqueda(e.target.value)} aria-label="Buscar árbol por ID" />
+          <input type="search" inputMode="search" placeholder="Número o código municipal" value={busqueda} onChange={e => setBusqueda(e.target.value)} aria-label="Buscar árbol por ID" />
         </form>
         <button className="iconbtn" aria-label="Menú" aria-expanded={menu} onClick={() => setMenu(m => !m)}>{Icono.menu}</button>
         {menu && (

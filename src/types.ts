@@ -15,6 +15,13 @@ export interface Arbol {
   lng: number;
   activo: boolean;
   motivo_baja: string | null;
+  codigo_municipal: string | null;
+  riego: string | null;
+  implantacion: string | null;
+  dist_acequia_m: number | null;
+  dist_linea_municipal_m: number | null;
+  fecha_relevamiento: string | null;
+  datos_extra: Record<string, string> | null;
   modificado_en: string;
   modificado_por: string | null;
 }
@@ -22,7 +29,9 @@ export interface Arbol {
 /** Campos que se cargan o editan desde la app o el importador */
 export type ArbolInput = Pick<Arbol,
   'especie' | 'estado' | 'distrito' | 'altura_m' | 'dap_cm' | 'fecha_plantacion' |
-  'direccion' | 'observaciones' | 'lat' | 'lng'> & { id?: string };
+  'direccion' | 'observaciones' | 'lat' | 'lng'> &
+  Partial<Pick<Arbol, 'codigo_municipal' | 'riego' | 'implantacion' | 'dist_acequia_m' | 'dist_linea_municipal_m' | 'fecha_relevamiento' | 'datos_extra'>> &
+  { id?: string };
 
 export interface Cambio { antes: unknown; despues: unknown }
 

@@ -100,12 +100,28 @@ create table if not exists arboles (
   lng              double precision not null check (lng between -180 and 180),
   activo           boolean not null default true,       -- baja lógica: nunca se borra
   motivo_baja      text,
+  codigo_municipal text,                               -- código del inventario municipal (ej. "Id Sitio")
+  riego            text,                               -- Acequia / Sin acequia
+  implantacion     text,                               -- Vereda / Fondo de acequia / No se observa
+  dist_acequia_m   numeric(8,2),
+  dist_linea_municipal_m numeric(8,2),
+  fecha_relevamiento date,
+  datos_extra      jsonb,                              -- otras columnas del archivo importado
   creado_en        timestamptz not null default now(),
   creado_por       uuid references perfiles(id) default auth.uid(),
   modificado_en    timestamptz not null default now(),
   modificado_por   uuid references perfiles(id) default auth.uid()
 );
 create index if not exists arboles_activo_idx on arboles (activo);
+create unique index if not exists arboles_codigo_municipal_uk on arboles (codigo_municipal) where codigo_municipal is not null;
+-- (para bases creadas con una versión anterior de este archivo)
+alter table arboles add column if not exists codigo_municipal text;
+alter table arboles add column if not exists riego text;
+alter table arboles add column if not exists implantacion text;
+alter table arboles add column if not exists dist_acequia_m numeric(8,2);
+alter table arboles add column if not exists dist_linea_municipal_m numeric(8,2);
+alter table arboles add column if not exists fecha_relevamiento date;
+alter table arboles add column if not exists datos_extra jsonb;
 
 create table if not exists arboles_historial (
   id       bigint generated always as identity primary key,
@@ -188,23 +204,31 @@ drop policy if exists historial_ver on arboles_historial;
 create policy historial_ver on arboles_historial for select to authenticated using (privado.puede_ver());
 -- Sin políticas de escritura: solo el trigger escribe el historial.
 
--- Importación masiva: inserta o actualiza en una sola transacción,
--- marca el historial como "importación" y deja la secuencia de IDs al día.
-create or replace function importar_arboles(filas jsonb) returns jsonb
+-- Importación masiva: si el árbol ya existe (por ID o por código municipal) se actualiza; si no, se crea.
+-- Marca el historial como "importación" y deja la secuencia de IDs al día.
+create or replace function public.importar_arboles(filas jsonb) returns jsonb
 language plpgsql security invoker set search_path = public, privado as $$
 declare
   f jsonb;
   nuevos int := 0;
   actualizados int := 0;
-  existe boolean;
+  destino text;
 begin
-  if not privado.puede_editar() then raise exception 'Sin permiso para importar'; end if;
+  if not puede_editar() then raise exception 'Sin permiso para importar'; end if;
   perform set_config('arboles.accion', 'importación', true);
 
   for f in select * from jsonb_array_elements(filas) loop
-    existe := (f->>'id') is not null and exists (select 1 from arboles where id = f->>'id');
-    if existe then
+    destino := null;
+    if (f->>'id') is not null then
+      select id into destino from arboles where id = f->>'id';
+    end if;
+    if destino is null and nullif(f->>'codigo_municipal', '') is not null then
+      select id into destino from arboles where codigo_municipal = f->>'codigo_municipal';
+    end if;
+
+    if destino is not null then
       update arboles set
+        codigo_municipal = coalesce(nullif(f->>'codigo_municipal', ''), codigo_municipal),
         especie = coalesce(f->>'especie', especie),
         estado = coalesce(f->>'estado', estado),
         distrito = coalesce(f->>'distrito', distrito),
@@ -213,17 +237,30 @@ begin
         fecha_plantacion = coalesce((f->>'fecha_plantacion')::date, fecha_plantacion),
         direccion = coalesce(f->>'direccion', direccion),
         observaciones = coalesce(f->>'observaciones', observaciones),
+        riego = coalesce(f->>'riego', riego),
+        implantacion = coalesce(f->>'implantacion', implantacion),
+        dist_acequia_m = coalesce((f->>'dist_acequia_m')::numeric, dist_acequia_m),
+        dist_linea_municipal_m = coalesce((f->>'dist_linea_municipal_m')::numeric, dist_linea_municipal_m),
+        fecha_relevamiento = coalesce((f->>'fecha_relevamiento')::date, fecha_relevamiento),
+        datos_extra = case when f->'datos_extra' is null or jsonb_typeof(f->'datos_extra') = 'null' then datos_extra
+                           else coalesce(datos_extra, '{}'::jsonb) || (f->'datos_extra') end,
         lat = (f->>'lat')::float8,
         lng = (f->>'lng')::float8
-      where id = f->>'id';
+      where id = destino;
       actualizados := actualizados + 1;
     else
-      insert into arboles (id, especie, estado, distrito, altura_m, dap_cm, fecha_plantacion, direccion, observaciones, lat, lng)
+      insert into arboles (id, codigo_municipal, especie, estado, distrito, altura_m, dap_cm, fecha_plantacion, direccion, observaciones,
+                           riego, implantacion, dist_acequia_m, dist_linea_municipal_m, fecha_relevamiento, datos_extra, lat, lng)
       values (
         coalesce(f->>'id', 'A-' || lpad(nextval('arboles_seq')::text, 4, '0')),
+        nullif(f->>'codigo_municipal', ''),
         f->>'especie', coalesce(f->>'estado', 'Bueno'), f->>'distrito',
         (f->>'altura_m')::numeric, (f->>'dap_cm')::numeric, (f->>'fecha_plantacion')::date,
-        f->>'direccion', f->>'observaciones', (f->>'lat')::float8, (f->>'lng')::float8);
+        f->>'direccion', f->>'observaciones',
+        f->>'riego', f->>'implantacion', (f->>'dist_acequia_m')::numeric, (f->>'dist_linea_municipal_m')::numeric,
+        (f->>'fecha_relevamiento')::date,
+        case when jsonb_typeof(f->'datos_extra') = 'object' then f->'datos_extra' end,
+        (f->>'lat')::float8, (f->>'lng')::float8);
       nuevos := nuevos + 1;
     end if;
   end loop;

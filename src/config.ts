@@ -59,5 +59,7 @@ export const ETIQUETAS: Record<string, string> = {
   id: 'ID', especie: 'Especie', estado: 'Estado', distrito: 'Distrito',
   altura_m: 'Altura (m)', dap_cm: 'DAP (cm)', fecha_plantacion: 'Fecha de plantación',
   direccion: 'Dirección', observaciones: 'Observaciones', lat: 'Latitud', lng: 'Longitud',
-  activo: 'Activo', motivo_baja: 'Motivo de baja'
+  activo: 'Activo', motivo_baja: 'Motivo de baja', codigo_municipal: 'Código municipal', riego: 'Riego',
+  implantacion: 'Implantado en', dist_acequia_m: 'Distancia a la acequia (m)', dist_linea_municipal_m: 'Distancia a la línea municipal (m)',
+  fecha_relevamiento: 'Fecha de relevamiento'
 };
