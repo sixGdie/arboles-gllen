@@ -103,8 +103,11 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
     finally { setCargando(false); }
   }
 
+  // Las fichas existentes se abren en modo lectura; "Editar" muestra el formulario
+  const [editando, setEditando] = useState(false);
+
   useEffect(() => {
-    setPendientes([]); setHist(null); setFotos(null); setArbol(null);
+    setPendientes([]); setHist(null); setFotos(null); setArbol(null); setEditando(false);
     if (nuevo) {
       setForm({ ...vacio, ...(gpsOk ? { lat: geo.pos![0].toFixed(7), lng: geo.pos![1].toFixed(7) } : {}) });
     } else cargar();
@@ -192,6 +195,7 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
       } else {
         await repo.actualizar(id, d);
         toast('Cambios guardados');
+        setEditando(false);
         onCambio();
         await cargar();
       }
@@ -215,6 +219,20 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
   }
 
   const ro = !editor || (arbol !== null && !arbol.activo);
+  const verFicha = !!arbol && (ro || !editando);
+  const hayCambios = !!arbol && editando && JSON.stringify(form) !== JSON.stringify(aForm(arbol));
+
+  function cancelarEdicion() {
+    if (arbol) setForm(aForm(arbol));
+    setEditando(false);
+  }
+
+  /** Salir (al mapa o cancelar la edición) sin perder cambios por un toque accidental */
+  async function confirmarDescarte(): Promise<boolean> {
+    const hay = nuevo ? !!(form.especie || pendientes.length) : hayCambios;
+    if (!hay) return true;
+    return !!(await dialogo({ titulo: 'Descartar cambios', texto: 'Hay cambios sin guardar. Si salís, se pierden.', ok: 'Descartar', peligro: true }));
+  }
   const campo = (k: keyof Form, label: string, extra: Record<string, unknown> = {}) => (
     <div>
       <label htmlFor={'f_' + k}>{label}</label>
@@ -259,8 +277,11 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
   return (
     <section className={'panel' + (oculta ? ' oculto' : '')} aria-label="Ficha del árbol">
       <div className="phead">
-        <button className="iconbtn" onClick={onCerrar} aria-label="Volver al mapa">{Icono.atras}<span>Mapa</span></button>
-        <h2>{nuevo ? 'Nuevo árbol' : 'Ficha del árbol'}</h2>
+        <button className="iconbtn" onClick={async () => { if (await confirmarDescarte()) onCerrar(); }} aria-label="Volver al mapa">{Icono.atras}<span>Mapa</span></button>
+        <h2 className="grow">{nuevo ? 'Nuevo árbol' : editando ? 'Editando' : 'Ficha del árbol'}</h2>
+        {arbol && !ro && (editando
+          ? <button className="phead-accion" onClick={async () => { if (await confirmarDescarte()) cancelarEdicion(); }}>Cancelar</button>
+          : <button className="phead-accion" onClick={() => setEditando(true)}>{Icono.lapiz}Editar</button>)}
       </div>
       <div className="pbody">
         {cargando && <p className="muted">Cargando…</p>}
@@ -289,7 +310,7 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
             )}
 
             {/* Quien solo consulta ve una ficha técnica; quien edita, el formulario */}
-            {arbol && ro ? (
+            {verFicha ? (
               <>
                 <dl className="datos">
                   <div><dt>Altura</dt><dd>{arbol.altura_m != null ? `${arbol.altura_m} m` : '—'}</dd></div>
@@ -398,7 +419,8 @@ export function Ficha({ id, perfil, nombres, geo, oculta, onElegir, onCambio, on
 
                 {editor && (arbol?.activo ?? true) && (
                   <div className="acciones">
-                    <button className="btn pri grande" disabled={ocupado} onClick={guardar}>{nuevo ? 'Dar de alta' : 'Guardar cambios'}</button>
+                    <button className="btn pri grande" disabled={ocupado || (!nuevo && !hayCambios)} onClick={guardar}>{nuevo ? 'Dar de alta' : 'Guardar cambios'}</button>
+                    {!nuevo && <button className="btn grande" onClick={async () => { if (await confirmarDescarte()) cancelarEdicion(); }}>Cancelar</button>}
                     {admin && !nuevo && <button className="btn danger" onClick={baja}>Dar de baja</button>}
                   </div>
                 )}
