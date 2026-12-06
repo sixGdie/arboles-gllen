@@ -307,7 +307,6 @@ export function procesar(tabla: Tabla, mapeo: Mapeo, sistema: Sistema, distritos
     salida.push(fila);
   });
 
-  for (const f of salida) if (f.combinadas) f.avisos.unshift(`Aparecía ${f.combinadas} veces en el archivo: se combinó en un solo árbol`);
   return salida;
 }
 

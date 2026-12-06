@@ -215,6 +215,12 @@ textarea.f { height: 100px; padding: 12px; resize: vertical; }
 .tabla tr.warn td { background: #FFF6E2; }
 .tabla tr.err td { background: #FCEBE6; }
 
+.barra-importar { position: sticky; bottom: 0; z-index: 3; margin: 0 -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--sup); border-top: 1px solid var(--linea); box-shadow: 0 -6px 18px rgba(23,37,28,.12); display: flex; gap: 12px; align-items: center; }
+.barra-importar .btn { flex: 0 0 auto; min-width: 140px; }
+.err-txt { color: var(--peligro); font-weight: 600; }
+.pbody.ancho { padding-bottom: 0; }
+
 /* Ingreso */
 .centro { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px 16px; overflow-y: auto; }
 .panel .centro { min-height: calc(100% - var(--top)); }

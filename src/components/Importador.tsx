@@ -139,18 +139,29 @@ export function Importador({ onCerrar, onCambio }: { onCerrar: () => void; onCam
                           <td>{f.dato?.estado}</td>
                           <td className="num">{f.dato?.lat.toFixed(6)}</td>
                           <td className="num">{f.dato?.lng.toFixed(6)}</td>
-                          <td className="small">{[...f.errores, ...f.avisos].join(' · ')}</td>
+                          <td className="small">
+                            {[...f.errores, ...f.avisos].join('. ')}
+                            {f.combinadas ? <span className="muted block">Unido con {f.combinadas - 1} {f.combinadas === 2 ? 'fila repetida' : 'filas repetidas'}</span> : null}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
                 {filas.length > 200 && <p className="muted small">Se muestran las primeras 200 filas.</p>}
-                <div className="row acciones">
-                  <button className="btn pri grow" disabled={!validas.length || estado === 'importando'} onClick={importar}>
-                    {estado === 'importando' ? 'Importando…' : `Importar ${validas.length} árboles`}
-                  </button>
+              </div>
+            )}
+
+            {mapeo.lat && mapeo.lng && (
+              // Barra fija abajo: el botón queda siempre a mano, sin bajar por toda la vista previa
+              <div className="barra-importar">
+                <div className="grow small">
+                  <b>{validas.length} árboles</b> listos para importar
+                  {conError > 0 && <span className="block err-txt">{conError} con errores se omiten</span>}
                 </div>
+                <button className="btn pri grande" disabled={!validas.length || estado === 'importando'} onClick={importar}>
+                  {estado === 'importando' ? 'Importando…' : 'Importar'}
+                </button>
               </div>
             )}
           </>
