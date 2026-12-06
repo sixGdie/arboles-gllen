@@ -22,6 +22,7 @@ export function Importador({ onCerrar, onCambio }: { onCerrar: () => void; onCam
   const [soloProblemas, setSoloProblemas] = useState(false);
   const [estado, setEstado] = useState<'idle' | 'leyendo' | 'importando'>('idle');
   const [resultado, setResultado] = useState<string | null>(null);
+  const [progreso, setProgreso] = useState<{ hechas: number; total: number } | null>(null);
 
   async function elegir(f: File | undefined) {
     if (!f) return;
@@ -58,12 +59,13 @@ export function Importador({ onCerrar, onCambio }: { onCerrar: () => void; onCam
     if (!ok) return;
     setEstado('importando');
     try {
-      const r = await repo.importar(validas.map(f => f.dato!));
+      setProgreso({ hechas: 0, total: validas.length });
+      const r = await repo.importar(validas.map(f => f.dato!), (hechas, total) => setProgreso({ hechas, total }));
       setResultado(`Listo: ${r.nuevos} nuevos y ${r.actualizados} actualizados.`);
       setTabla(null);
       onCambio();
     } catch (e) { toast((e as Error).message); }
-    finally { setEstado('idle'); }
+    finally { setEstado('idle'); setProgreso(null); }
   }
 
   const vista = (soloProblemas ? filas.filter(f => f.errores.length || f.avisos.length) : filas).slice(0, 200);
@@ -156,11 +158,13 @@ export function Importador({ onCerrar, onCambio }: { onCerrar: () => void; onCam
               // Barra fija abajo: el botón queda siempre a mano, sin bajar por toda la vista previa
               <div className="barra-importar">
                 <div className="grow small">
-                  <b>{validas.length} árboles</b> listos para importar
+                  {progreso
+                    ? <><b>Importando {progreso.hechas.toLocaleString('es-AR')} de {progreso.total.toLocaleString('es-AR')}</b><span className="block muted">No cierres la app hasta que termine.</span></>
+                    : <><b>{validas.length.toLocaleString('es-AR')} árboles</b> listos para importar</>}
                   {conError > 0 && <span className="block err-txt">{conError} con errores se omiten</span>}
                 </div>
                 <button className="btn pri grande" disabled={!validas.length || estado === 'importando'} onClick={importar}>
-                  {estado === 'importando' ? 'Importando…' : 'Importar'}
+                  {estado === 'importando' ? (progreso ? `${Math.round((progreso.hechas / progreso.total) * 100)}%` : 'Importando…') : 'Importar'}
                 </button>
               </div>
             )}

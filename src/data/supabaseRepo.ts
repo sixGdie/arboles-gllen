@@ -100,12 +100,19 @@ export function crearSupabaseRepo(url: string, key: string): Repo {
     async historial(id) {
       return ok(await sb.from('arboles_historial').select('*').eq('arbol_id', id).order('fecha', { ascending: false })) as Historial[];
     },
-    async importar(filas) {
+    async importar(filas, onProgreso) {
       const total: ResultadoImport = { nuevos: 0, actualizados: 0 };
-      for (let i = 0; i < filas.length; i += 300) {
-        const r = ok(await sb.rpc('importar_arboles', { filas: filas.slice(i, i + 300) })) as ResultadoImport;
+      // de a 500 filas por llamada: cada lote es una transacción; si uno falla, los anteriores ya quedaron guardados
+      for (let i = 0; i < filas.length; i += 500) {
+        let r: ResultadoImport;
+        try {
+          r = ok(await sb.rpc('importar_arboles', { filas: filas.slice(i, i + 500) })) as ResultadoImport;
+        } catch (e) {
+          throw new Error(`${(e as Error).message}. Se importaron ${total.nuevos + total.actualizados} de ${filas.length} antes del error; podés volver a importar el archivo sin que se dupliquen.`);
+        }
         total.nuevos += r.nuevos;
         total.actualizados += r.actualizados;
+        onProgreso?.(Math.min(i + 500, filas.length), filas.length);
       }
       return total;
     },

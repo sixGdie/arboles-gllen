@@ -118,7 +118,7 @@ export function crearDemoRepo(): Repo {
     async historial(id) {
       return hist().filter(h => h.arbol_id === id).sort((a, b) => b.fecha.localeCompare(a.fecha));
     },
-    async importar(filas) {
+    async importar(filas, onProgreso) {
       // en lote: se lee y se guarda una sola vez (con miles de filas, de a una sería muy lento)
       const lista = arboles();
       const h = hist();
@@ -145,6 +145,7 @@ export function crearDemoRepo(): Repo {
       }
       guardar(K.arboles, lista);
       guardar(K.hist, h);
+      onProgreso?.(filas.length, filas.length);
       return { nuevos, actualizados };
     },
 

@@ -80,7 +80,7 @@ export interface Repo {
   actualizar(id: string, a: ArbolInput): Promise<Arbol>;
   setActivo(id: string, activo: boolean, motivo?: string): Promise<void>;
   historial(id: string): Promise<Historial[]>;
-  importar(filas: ArbolInput[]): Promise<ResultadoImport>;
+  importar(filas: ArbolInput[], onProgreso?: (hechas: number, total: number) => void): Promise<ResultadoImport>;
   // Fotos
   fotos(arbolId: string): Promise<Foto[]>;
   subirFoto(arbolId: string, jpeg: Blob, tomadaEn: string | null): Promise<void>;

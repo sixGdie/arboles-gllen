@@ -78,7 +78,7 @@ function unificarColumnas(t: Tabla): Tabla {
 async function leerCrudo(file: File): Promise<Tabla> {
   const ext = file.name.toLowerCase().split('.').pop() || '';
   if (ext === 'csv' || ext === 'txt') {
-    const texto = await file.text();
+    const texto = await leerTexto(file);
     const r = Papa.parse<Record<string, unknown>>(texto, { header: true, skipEmptyLines: 'greedy', transformHeader: h => h.trim() });
     return { columnas: r.meta.fields || [], filas: r.data };
   }
@@ -96,10 +96,10 @@ async function leerCrudo(file: File): Promise<Tabla> {
     type Feature = { geometry?: { type: string; coordinates: number[] } | null; properties?: Record<string, unknown> | null };
     let fc: { features?: Feature[] };
     if (ext === 'kml' || ext === 'kmz') {
-      const xml = ext === 'kmz' ? await kmlDeKmz(file) : await file.text();
+      const xml = ext === 'kmz' ? await kmlDeKmz(file) : await leerTexto(file);
       fc = kml(new DOMParser().parseFromString(xml, 'text/xml')) as typeof fc;
     } else {
-      try { fc = JSON.parse(await file.text()); }
+      try { fc = JSON.parse(await leerTexto(file)); }
       catch { throw new Error('El archivo .json no es un GeoJSON válido'); }
     }
     const todos = fc.features || [];
@@ -336,4 +336,17 @@ function aplanar(o: Record<string, unknown>, prefijo = ''): Record<string, unkno
 function htmlATexto(html: string): string {
   const doc = new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, '\n'), 'text/html');
   return (doc.body.textContent || '').split('\n').map(l => l.trim()).filter(Boolean).join('. ');
+}
+
+/**
+ * Lee un archivo de texto en UTF-8 y, si no lo es, como Windows-1252 (Latin-1), que es como suelen
+ * exportar Excel y muchos sistemas del Estado: así las tildes y la ñ no se rompen.
+ */
+export async function leerTexto(file: Blob): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '');
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
 }
